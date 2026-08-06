@@ -119,6 +119,7 @@ export default function Home() {
   const [connected, setConnected] = useState<null | boolean>(null);
   const [apiKeyMissing, setApiKeyMissing] = useState(false);
   const [toast, setToast] = useState<{ type: "error" | "success"; text: string } | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -198,6 +199,7 @@ export default function Home() {
     setDocumentId(doc.document_id);
     setSessionId("");
     setMessages([]);
+    setDrawerOpen(false);
     void loadSessions(doc.document_id);
   }
 
@@ -211,6 +213,7 @@ export default function Home() {
     try {
       const turns = await getSessionMessages(documentId, session.session_id);
       setSessionId(session.session_id);
+      setDrawerOpen(false);
       setMessages(
         turns.map((t, i) => ({
           ...t,
@@ -344,6 +347,15 @@ export default function Home() {
   return (
     <main className="h-dvh flex flex-col bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100">
       <header className="flex items-center gap-3 px-4 h-14 shrink-0 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+        <button
+          onClick={() => setDrawerOpen((open) => !open)}
+          aria-label="Toggle documents and sessions"
+          className="md:hidden inline-flex size-9 -ml-1.5 items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-5" aria-hidden>
+            <path d="M4 6h16M4 12h16M4 18h16" strokeLinecap="round" />
+          </svg>
+        </button>
         <div className="flex items-center gap-2.5">
           <div className="size-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white shadow-sm">
             <DocIcon className="size-4.5" />
@@ -356,7 +368,7 @@ export default function Home() {
         <div className="ml-auto flex items-center gap-3">
           {connected !== null && (
             <span
-              className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full ${
+              className={`hidden sm:inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full ${
                 connected
                   ? "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400"
                   : "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400"
@@ -396,7 +408,30 @@ export default function Home() {
       )}
 
       <div className="flex flex-1 min-h-0">
-        <aside className="w-[300px] shrink-0 flex flex-col min-h-0 border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900">
+        {drawerOpen && (
+          <div
+            className="fixed inset-0 z-30 bg-black/50 backdrop-blur-sm md:hidden"
+            onClick={() => setDrawerOpen(false)}
+            aria-hidden
+          />
+        )}
+        <aside
+          className={`fixed inset-y-0 left-0 z-40 w-[300px] max-w-[85vw] flex flex-col border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-xl md:shadow-none transition-transform duration-200 ease-out md:static md:shrink-0 md:translate-x-0 ${
+            drawerOpen ? "translate-x-0" : "-translate-x-full"
+          }`}
+        >
+          <div className="md:hidden shrink-0 flex items-center justify-between px-4 h-14 border-b border-gray-200 dark:border-gray-800">
+            <span className="text-sm font-medium text-gray-700 dark:text-gray-200">Documents &amp; sessions</span>
+            <button
+              onClick={() => setDrawerOpen(false)}
+              aria-label="Close"
+              className="inline-flex size-8 items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="size-5" aria-hidden>
+                <path d="M6 6l12 12M18 6L6 18" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
           <section className="flex flex-col max-h-[45%] min-h-0">
             <div className="px-4 pt-4 pb-2 flex items-center justify-between shrink-0">
               <h2 className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">
@@ -538,7 +573,7 @@ export default function Home() {
         </aside>
 
         <section className="flex-1 flex flex-col min-h-0">
-          <div className="px-6 py-3 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shrink-0">
+          <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shrink-0 sm:px-6">
             <div className="flex items-center gap-3">
               <div className="min-w-0">
                 <h1 className="font-medium text-sm truncate">
@@ -555,7 +590,7 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-6 py-6">
+          <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6">
             <div className="max-w-3xl mx-auto flex flex-col gap-4">
               {messages.length === 0 && (
                 <div className="text-center text-gray-400 dark:text-gray-600 mt-24">
@@ -617,7 +652,7 @@ export default function Home() {
             </div>
           </div>
 
-          <footer className="px-6 py-4 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shrink-0">
+          <footer className="px-4 py-3 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shrink-0 sm:px-6 sm:py-4">
             <form
               className="max-w-3xl mx-auto flex gap-2"
               onSubmit={(e) => {
