@@ -116,6 +116,7 @@ export default function Home() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [documentsLoading, setDocumentsLoading] = useState(true);
   const [connected, setConnected] = useState<null | boolean>(null);
   const [apiKeyMissing, setApiKeyMissing] = useState(false);
   const [toast, setToast] = useState<{ type: "error" | "success"; text: string } | null>(null);
@@ -171,6 +172,7 @@ export default function Home() {
   }
 
   async function loadDocuments(): Promise<DocumentMeta[]> {
+    setDocumentsLoading(true);
     try {
       const docs = await listDocuments();
       setDocuments(docs);
@@ -183,6 +185,8 @@ export default function Home() {
       setConnected(false);
       showToast(e instanceof Error ? e.message : "Failed to load documents");
       return [];
+    } finally {
+      setDocumentsLoading(false);
     }
   }
 
@@ -342,7 +346,7 @@ export default function Home() {
     }
   }
 
-  const showUploadEmpty = documents.length === 0 && uploads.length === 0;
+  const showUploadEmpty = !documentsLoading && documents.length === 0 && uploads.length === 0;
 
   return (
     <main className="h-dvh flex flex-col bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100">
@@ -446,7 +450,11 @@ export default function Home() {
               </button>
             </div>
             <div className="px-2 pt-1 pb-2 space-y-1 overflow-y-auto min-h-0">
-              {showUploadEmpty ? (
+              {documentsLoading ? (
+                <div className="flex items-center justify-center py-8">
+                  <div className="size-6 rounded-full border-[3px] border-gray-200 dark:border-gray-700 border-t-blue-500" style={{ animation: "docu-spin 1s linear infinite" }} />
+                </div>
+              ) : showUploadEmpty ? (
                 <button
                   onClick={() => fileInputRef.current?.click()}
                   className="w-full flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-700 px-4 py-6 text-gray-400 dark:text-gray-500 hover:border-blue-400 hover:text-blue-500 dark:hover:border-blue-500 transition-colors"
@@ -539,7 +547,7 @@ export default function Home() {
                 </p>
               ) : sessions.length === 0 ? (
                 <p className="px-2.5 py-2 text-xs text-gray-400 dark:text-gray-600">
-                  No sessions yet — ask a question to start one
+                  No sessions yet ask a question to start one
                 </p>
               ) : (
                 sessions.map((session) => {
@@ -602,7 +610,7 @@ export default function Home() {
                   </p>
                   <p className="text-sm mt-1.5">
                     {selectedDoc
-                      ? "Type a question below — answers are grounded in the document's content."
+                      ? "Type a question below answers are grounded in the document's content."
                       : "Upload a PDF and select it to begin a conversation."}
                   </p>
                 </div>
