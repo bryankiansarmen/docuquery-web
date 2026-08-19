@@ -22,9 +22,3 @@ body {
     transform: translateX(320%);
   }
 }
-
-@keyframes docu-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
