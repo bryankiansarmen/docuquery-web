@@ -12,7 +12,6 @@ import {
   type ChatTurn,
   type UploadStatus,
 } from "../lib/api";
-import { hasApiKey } from "../lib/config";
 
 export function meta({}: Route.MetaArgs) {
   return [
@@ -118,7 +117,6 @@ export default function Home() {
   const [loading, setLoading] = useState(false);
   const [documentsLoading, setDocumentsLoading] = useState(true);
   const [connected, setConnected] = useState<null | boolean>(null);
-  const [apiKeyMissing, setApiKeyMissing] = useState(false);
   const [toast, setToast] = useState<{ type: "error" | "success"; text: string } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -135,15 +133,11 @@ export default function Home() {
     setDocumentId(storedDocId);
     setSessionId(storedSessionId);
 
-    if (hasApiKey()) {
-      void loadDocuments().then((docs) => {
-        if (storedDocId && docs.some((d) => d.document_id === storedDocId)) {
-          void loadSessions(storedDocId);
-        }
-      });
-    } else {
-      setApiKeyMissing(true);
-    }
+    void loadDocuments().then((docs) => {
+      if (storedDocId && docs.some((d) => d.document_id === storedDocId)) {
+        void loadSessions(storedDocId);
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -177,9 +171,11 @@ export default function Home() {
       const docs = await listDocuments();
       setDocuments(docs);
       setConnected(true);
-      if (!docs.some((d) => d.document_id === documentId)) {
-        setDocumentId("");
-      }
+      // Use the latest state: the mount effect restores the saved id just
+      // before this async request resolves.
+      setDocumentId((current) =>
+        current && !docs.some((d) => d.document_id === current) ? "" : current,
+      );
       return docs;
     } catch (e) {
       setConnected(false);
@@ -229,7 +225,7 @@ export default function Home() {
     }
   }
 
-  function startPolling(jobId: string, fileName: string) {
+  function startPolling(jobId: string, documentIdForJob: string) {
     const tick = async () => {
       let status: UploadStatus | null = null;
       let message = "";
@@ -250,7 +246,7 @@ export default function Home() {
         pollTimersRef.current.delete(jobId);
         if (status === "completed") {
           const docs = await loadDocuments();
-          const match = docs.find((d) => d.file_name === fileName);
+          const match = docs.find((d) => d.document_id === documentIdForJob);
           if (match) {
             setDocumentId(match.document_id);
             await loadSessions(match.document_id);
@@ -287,7 +283,7 @@ export default function Home() {
       if (res.status === "completed") {
         setUploads((prev) => prev.filter((t) => t.jobId !== taskId));
         const docs = await loadDocuments();
-        const match = docs.find((d) => d.file_name === file.name);
+        const match = docs.find((d) => d.document_id === res.document_id);
         if (match) {
           setDocumentId(match.document_id);
           await loadSessions(match.document_id);
@@ -298,7 +294,7 @@ export default function Home() {
       setUploads((prev) =>
         prev.map((t) => (t.jobId === taskId ? { ...t, jobId: res.job_id, status: res.status, message: res.message } : t)),
       );
-      startPolling(res.job_id, file.name);
+      startPolling(res.job_id, res.document_id);
     } catch (e) {
       setUploads((prev) =>
         prev.map((t) =>
@@ -391,13 +387,6 @@ export default function Home() {
           </button>
         </div>
       </header>
-
-      {apiKeyMissing && (
-        <div className="px-4 py-2.5 text-sm bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300 border-b border-amber-200 dark:border-amber-800/50">
-          <span className="font-medium">API key not configured.</span> Set <code className="font-mono text-xs">VITE_API_KEY</code>{" "}
-          in <code className="font-mono text-xs">docuquery-web/.env</code> to connect to your document service.
-        </div>
-      )}
 
       {toast && (
         <div

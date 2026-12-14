@@ -1,5 +1,3 @@
-import { getApiConfig } from "./config";
-
 export type DocumentMeta = {
   document_id: string;
   file_name: string;
@@ -21,6 +19,7 @@ export type UploadJob = {
   job_id: string;
   status: UploadStatus;
   message?: string;
+  document_id?: string;
 };
 
 export type ChatTurn = {
@@ -45,16 +44,15 @@ export class ApiError extends Error {
 }
 
 async function apiFetch(path: string, options: RequestInit = {}): Promise<unknown> {
-  const config = getApiConfig();
   const headers = new Headers(options.headers);
 
   if (!(options.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
   }
-  if (config.apiKey) headers.set("X-API-Key", config.apiKey);
-  if (config.tenantId) headers.set("X-Tenant-Id", config.tenantId);
 
-  const res = await fetch(`${config.baseUrl.replace(/\/$/, "")}${path}`, { ...options, headers });
+  // The server-side proxy adds X-API-Key/X-Tenant-Id, so the browser never
+  // receives a credential it could leak in the bundle.
+  const res = await fetch(`/api${path}`, { ...options, headers });
 
   let body: unknown = null;
   try {
@@ -77,13 +75,16 @@ export async function listDocuments(): Promise<DocumentMeta[]> {
   return data.documents ?? [];
 }
 
-export async function uploadDocument(file: File): Promise<{ job_id: string; status: UploadStatus; message?: string }> {
+export async function uploadDocument(
+  file: File,
+): Promise<{ job_id: string; status: UploadStatus; message?: string; document_id: string }> {
   const form = new FormData();
   form.append("file", file);
   return (await apiFetch("/upload", { method: "POST", body: form })) as {
     job_id: string;
     status: UploadStatus;
     message?: string;
+    document_id: string;
   };
 }
 

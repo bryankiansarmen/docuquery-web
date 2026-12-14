@@ -10,7 +10,7 @@ A chat interface for [DocuQuery](https://github.com/yourname/docuquery-api) uplo
 - **Document Library**: Browse uploaded documents with page/chunk counts and upload dates.
 - **API Connection Status**: Live indicator showing whether the DocuQuery API is reachable.
 - **Dark Mode**: Full light/dark theme that follows your system preference.
-- **API Key Auth**: Sends `X-API-Key` (and optional `X-Tenant-Id`) headers to the API.
+- **Server-side API proxy**: The API key stays on the web server and is never included in browser JavaScript.
 - **SSR by default**: Built on [React Router](https://reactrouter.com/) v8 with server-side rendering, HMR, and Tailwind CSS v4.
 
 ## Tech Stack
@@ -43,14 +43,14 @@ Copy the template and fill in your values:
 cp .env.example .env
 ```
 
-| Variable           | Required | Description                                                        |
-|--------------------|----------|--------------------------------------------------------------------|
-| `VITE_API_URL`     | No       | DocuQuery API base URL (default: `http://localhost:8000`)          |
-| `VITE_API_KEY`     | **Yes**  | API key sent as the `X-API-Key` header                             |
-| `VITE_TENANT_ID`   | No       | Tenant ID sent as the `X-Tenant-Id` header (multi-tenant deployments) |
+| Variable    | Required | Description                                                       |
+|-------------|----------|-------------------------------------------------------------------|
+| `API_URL`   | No       | DocuQuery API base URL (default: `http://localhost:8000`)         |
+| `API_KEY`   | **Yes**  | API key added by the server-side proxy as `X-API-Key`             |
+| `TENANT_ID` | No       | Tenant ID added as `X-Tenant-Id` (multi-tenant deployments)       |
 
-> [!NOTE]
-> Connection details can also be saved in the browser via `localStorage` and take precedence over nothing resolution order is **environment variables → saved values → defaults**.
+> [!IMPORTANT]
+> These are **server-only** variables. Do not rename them to `VITE_*`; Vite would inline those values into the public browser bundle. The API is reached through `/api/*`, which forwards requests with the key attached on the server.
 
 ### Development
 
@@ -119,7 +119,7 @@ Make sure to deploy the output of `npm run build`:
 │   └── server/    # Server-side code
 ```
 
-Set `VITE_API_URL`, `VITE_API_KEY`, and `VITE_TENANT_ID` in your deployment environment.
+Set `API_URL`, `API_KEY`, and `TENANT_ID` in your deployment environment. Do not pass the API key to the build step as a `VITE_*` variable.
 
 ## Project Structure
 
@@ -127,10 +127,11 @@ Set `VITE_API_URL`, `VITE_API_KEY`, and `VITE_TENANT_ID` in your deployment envi
 docuquery-web/
 ├── app/
 │   ├── lib/
-│   │   ├── api.ts       # DocuQuery API client (upload, status, sessions, ask)
-│   │   └── config.ts    # Connection config resolution (env → localStorage → defaults)
+│   │   ├── api.ts        # Browser client for same-origin /api routes
+│   │   └── env.server.ts # Server-only environment loading
 │   ├── routes/
-│   │   └── home.tsx     # Main chat UI (documents, sessions, message thread)
+│   │   ├── api.proxy.ts  # Adds the API key server-side and forwards /api/*
+│   │   └── home.tsx      # Main chat UI (documents, sessions, message thread)
 │   ├── routes.ts        # Route definitions
 │   ├── root.tsx         # App shell
 │   └── app.css          # Global styles
