@@ -135,6 +135,26 @@ describe("Composer", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
+  it("does not send the draft with impatient clicks on Stop", () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const { rerender } = render(composer({ busy: true }));
+    fireEvent.change(box(), { target: { value: "Next" } });
+    onStop.mockImplementation(() => rerender(composer()));
+    const button = screen.getByRole("button", { name: "Stop" });
+
+    for (const detail of [1, 2, 3, 4]) {
+      fireEvent.click(button, { detail });
+      vi.advanceTimersByTime(220);
+    }
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(onSend).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(500);
+    fireEvent.click(button, { detail: 1 });
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("Next");
+  });
+
   it("takes a double click as one", async () => {
     const { rerender } = render(composer());
     await userEvent.type(box(), "Why?");

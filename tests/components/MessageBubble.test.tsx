@@ -70,14 +70,18 @@ describe("MessageBubble", () => {
     expect(container.innerHTML).not.toContain("example.com");
   });
 
-  it.each(["[](https://e.com)", "[![](https://example.com/a.png)](https://e.com)", "[ ![ ](x) ](https://e.com)"])(
-    "names the link %s by its address",
-    (markdown) => {
-      render(<MessageBubble message={answer(markdown)} />);
+  it.each([
+    ["[](https://e.com/a/b?c=d)", "e.com"],
+    ["[![](https://example.com/a.png)](https://e.com)", "e.com"],
+    ["[ ![ ](x) ](https://e.com)", "e.com"],
+    ["[](mailto:hr@e.com?subject=Leave)", "hr@e.com"],
+    [`[](https://${"sub.".repeat(30)}e.com)`, "sub.".repeat(15)],
+    ["[](https://)", "https://"],
+  ])("names the link %s by where it goes", (markdown, name) => {
+    render(<MessageBubble message={answer(markdown)} />);
 
-      expect(screen.getByRole("link")).toHaveAccessibleName(/https:\/\/e\.com/);
-    },
-  );
+    expect(screen.getByRole("link").textContent).toBe(name);
+  });
 
   it("shows footnotes without dead links or repeated ids", () => {
     const noted = "Leave[^1] and more[^1]\n\n[^1]: See page 3";
@@ -94,6 +98,8 @@ describe("MessageBubble", () => {
   });
 
   it.each([
+    // Too few on one line to be refused before parsing.
+    ["sixty lists", "- ".repeat(60) + "a"],
     // These parse, but a browser tab crashes when it lays out enough of them.
     ["a few lists", "- ".repeat(200) + "a"],
     ["lists", "- ".repeat(1000) + "a"],
@@ -105,9 +111,40 @@ describe("MessageBubble", () => {
     expect(screen.getByText(content)).toHaveClass("whitespace-pre-wrap");
   });
 
+  const table = (columns: number, rows: number) =>
+    "|a".repeat(columns) + "|\n" + "|-".repeat(columns) + "|\n" + "a\n".repeat(rows);
+
+  // Each is under the length limit, but would become far more than it is.
+  it.each([
+    ["a table that pads its short rows", table(1240, 2450)],
+    ["many small tables", (table(40, 9) + "\n").repeat(10)],
+    ["a long URL shared by many links", "[][a]".repeat(1000) + "\n\n[a]: https://e.com/" + "日".repeat(4900)],
+    ["a shorter URL shared by many links", "[b][a]".repeat(200) + "\n\n[a]: https://e.com/" + "日".repeat(1900)],
+    ["a title shared by many links", "[b][a]".repeat(200) + '\n\n[a]: https://e.com "' + "t".repeat(3000) + '"'],
+    ["a long image address", "![a](https://e.com/" + "a".repeat(2000) + ")"],
+    ["thousands of elements", "- -\n".repeat(2490)],
+  ])("shows the text of %s", (_, content) => {
+    silenceNestingErrors();
+    const { container } = render(<MessageBubble message={answer(content)} />);
+
+    expect(container.querySelector(".whitespace-pre-wrap")?.textContent).toBe(content);
+    expect(container.querySelector("table, a, li")).toBeNull();
+  });
+
+  it("formats an ordinary large table and many links", () => {
+    const row = "|" + " cell |".repeat(20);
+    const links = Array.from({ length: 30 }, (_, i) => `[link ${i}](https://example.com/policies/${i})`).join(" ");
+    const largeTable = [row, "|" + "-|".repeat(20), ...Array(49).fill(row)].join("\n");
+    const { rerender } = render(<MessageBubble message={answer(largeTable)} />);
+    expect(screen.getAllByRole("row")).toHaveLength(50);
+
+    rerender(<MessageBubble message={answer(links)} />);
+    expect(screen.getAllByRole("link")).toHaveLength(30);
+  });
+
   it("formats a growing answer again once it can be parsed", () => {
     silenceNestingErrors();
-    const { rerender } = render(<MessageBubble message={answer(">".repeat(3000) + "a")} isStreaming />);
+    const { rerender } = render(<MessageBubble message={answer("- ".repeat(60) + "a")} isStreaming />);
 
     rerender(<MessageBubble message={answer("**15 days**")} isStreaming />);
 

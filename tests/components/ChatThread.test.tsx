@@ -87,6 +87,23 @@ describe("ChatThread", () => {
     expect(markdownRenders.mock.calls).toEqual([["Second"]]);
   });
 
+  // Parsing one of these takes the browser over ten seconds.
+  it.each(["- ".repeat(4989) + "a", "Intro\n" + "1. > ".repeat(1500) + "a"])(
+    "shows lists nested thousands deep without parsing them",
+    (content) => {
+      render(thread([question("u1"), answer("a1", content)]));
+
+      expect(markdownRenders).not.toHaveBeenCalled();
+      expect(screen.getByText(/^(- - -|Intro)/).textContent).toBe(content);
+    },
+  );
+
+  it("still formats long rules and rows of symbols", () => {
+    render(thread([question("u1"), answer("a1", "**a**\n\n" + "-".repeat(3000) + "\n\n" + "* ".repeat(60))]));
+
+    expect(screen.getByText("a").tagName).toBe("STRONG");
+  });
+
   it("does not parse a fast answer again for every piece", () => {
     const growing = (content: string) => thread([question("u1"), answer("a1", content)], "streaming");
     const { rerender } = render(growing("1"));

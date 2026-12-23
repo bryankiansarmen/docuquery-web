@@ -26,7 +26,8 @@ export function Composer({ disabled, busy, documentName, onSend, onStop }: Compo
   const [draft, setDraft] = useState("");
   const boxRef = useRef<HTMLTextAreaElement>(null);
   const cameFromBoxRef = useRef(false); // the mouse went down while the user was in the box
-  const buttonChangedAtRef = useRef(-Infinity); // when a press last turned Send into Stop or back
+  // When a press last turned Send into Stop or back, or was ignored after a Stop.
+  const buttonChangedAtRef = useRef(-Infinity);
   const counterId = useId();
   const canSend = !disabled && !busy && draft.trim() !== "";
   const showCounter = draft.length >= COUNTER_FROM;
@@ -43,6 +44,8 @@ export function Composer({ disabled, busy, documentName, onSend, onStop }: Compo
     const isRepeat = event.detail > 1 && performance.now() - buttonChangedAtRef.current < DOUBLE_CLICK_MS;
     // Submitting is up to the browser, which acts once Stop has become Send again.
     if (busy || isRepeat) event.preventDefault();
+    // Impatient clicks on Stop may go on for longer than a double click takes.
+    if (!busy && isRepeat) buttonChangedAtRef.current = performance.now();
     if (busy && !isRepeat) {
       buttonChangedAtRef.current = performance.now();
       onStop();

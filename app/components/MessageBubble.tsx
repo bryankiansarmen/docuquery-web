@@ -3,42 +3,35 @@ import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Message } from "../hooks/useChat";
 import type { Source } from "../lib/api";
+import { isTooDeepToParse, limitHtml, limitMarkdown } from "../lib/markdownBudget";
 import { CopyIcon } from "./icons";
 
 const COPY_FEEDBACK_MS = 2000;
 // Hostile Markdown of this length takes over a second to parse, growing with its square.
 const MAX_FORMATTED_LENGTH = 10_000;
-// Far more than a real answer has, and far less than what crashes the browser tab.
-const MAX_NESTING = 100;
+const MAX_LINK_NAME_LENGTH = 60;
 
 // Answers are written from untrusted documents. A URL that is not allowed
 // becomes empty, and its link plain text.
 const allowedUrl = (url: string) => (/^(https?|mailto):/i.test(url) ? url : "");
 
+/** A short name for a link that has no text: its host, or a mail address. */
+function linkName(href: string): string {
+  const url = URL.canParse(href) ? new URL(href) : undefined;
+  return (url?.hostname || url?.pathname || href).slice(0, MAX_LINK_NAME_LENGTH);
+}
 
 type HtmlNode = NonNullable<ExtraProps["node"]>;
-type HtmlChild = HtmlNode["children"][number];
 
 /** Whether a link has something to click on. Images count by their alt text. */
-function hasText(node: HtmlNode | HtmlChild): boolean {
+function hasText(node: HtmlNode | HtmlNode["children"][number]): boolean {
   if (node.type === "text") return node.value.trim() !== "";
   if (node.type !== "element") return false;
   return node.tagName === "img" ? String(node.properties.alt ?? "").trim() !== "" : node.children.some(hasText);
 }
 
-/** Refuse what is nested too deeply to be laid out. Goes level by level, as recursion would run out of stack. */
-function limitNesting() {
-  return (root: { children: HtmlChild[] }) => {
-    let level = root.children;
-    for (let depth = 1; level.length > 0; depth++) {
-      if (depth > MAX_NESTING) throw new RangeError("Nested too deeply to format");
-      level = level.flatMap((node) => (node.type === "element" ? node.children : []));
-    }
-  };
-}
-
-const remarkPlugins = [remarkGfm];
-const rehypePlugins = [limitNesting];
+const remarkPlugins = [remarkGfm, limitMarkdown];
+const rehypePlugins = [limitHtml];
 
 // Scrollable parts take focus so that the keyboard can scroll them.
 const components: Components = {
@@ -48,7 +41,7 @@ const components: Components = {
     if (!href) return <>{children}</>;
     return (
       <a href={href} target="_blank" rel="noopener noreferrer">
-        {node && hasText(node) ? children : href}
+        {node && hasText(node) ? children : linkName(href)}
       </a>
     );
   },
@@ -78,8 +71,8 @@ type FormattedAnswerProps = { content: string };
 type FormattedAnswerState = { content: string; hasFailed: boolean };
 
 /**
- * An answer's Markdown, or its plain text if that cannot be formatted, which
- * deep nesting causes. Tries again when the text changes.
+ * An answer's Markdown, or its plain text if that cannot be formatted or would
+ * become too large. Tries again when the text changes.
  */
 class FormattedAnswer extends Component<FormattedAnswerProps, FormattedAnswerState> {
   state: FormattedAnswerState = { content: this.props.content, hasFailed: false };
@@ -94,7 +87,7 @@ class FormattedAnswer extends Component<FormattedAnswerProps, FormattedAnswerSta
 
   render(): ReactNode {
     const { content } = this.props;
-    if (this.state.hasFailed || content.length > MAX_FORMATTED_LENGTH) {
+    if (this.state.hasFailed || content.length > MAX_FORMATTED_LENGTH || isTooDeepToParse(content)) {
       return <div className="whitespace-pre-wrap wrap-anywhere">{content}</div>;
     }
     return (
