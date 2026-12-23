@@ -71,21 +71,23 @@ export default function Home() {
   const [input, setInput] = useState("");
   const [toast, setToast] = useState<{ type: "error" | "success"; text: string } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [finishedUploads, setFinishedUploads] = useState<{ id: string; fileName: string }[]>([]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const documentIdRef = useRef(documentId);
   const restoredRef = useRef(false);
 
-  const selectedDoc = documents.find((d) => d.document_id === documentId);
+  const findDocument = (id: string) => documents.find((d) => d.document_id === id);
+  // With more pages to load, an unlisted document may be on one of them.
+  const isGone = (id: string) => !findDocument(id) && total <= documents.length;
+  const selectedDoc = findDocument(documentId);
 
   // Once the library has first loaded, check the saved document against it.
   useEffect(() => {
     if (libraryStatus !== "ready" || restoredRef.current) return;
     restoredRef.current = true;
-    // With more pages to load, the document may be on one of them.
-    if (documentId && !selectedDoc && total <= documents.length) selectDocument("");
+    if (documentId && isGone(documentId)) selectDocument("");
   }, [libraryStatus, documents]);
 
   useEffect(() => {
@@ -93,9 +95,22 @@ export default function Home() {
     if (libraryStatus === "error" && !restoredRef.current) showToast("Failed to load documents");
   }, [libraryStatus]);
 
+  // Select a finished upload only if the user has nothing open to be taken from.
   useEffect(() => {
-    documentIdRef.current = documentId;
-  }, [documentId]);
+    if (finishedUploads.length === 0) return;
+    // Keep any that were added since this render.
+    setFinishedUploads((prev) => prev.filter((upload) => !finishedUploads.includes(upload)));
+    let openId = documentId;
+    for (const { id, fileName } of finishedUploads) {
+      // Without its row the page cannot name the document, so only announce it.
+      if (findDocument(id) && (!openId || isGone(openId))) {
+        selectDocument(id);
+        openId = id;
+      } else {
+        showToast(`${fileName} is ready`, "success");
+      }
+    }
+  }, [finishedUploads]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -113,18 +128,10 @@ export default function Home() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 4000);
   }
 
-  // Select a finished upload only if the user has nothing open to be taken from.
-  async function handleReady(readyId: string, fileName: string) {
-    const docs = await refresh();
-    const ready = docs.find((d) => d.document_id === readyId);
-    // Without its row the page cannot name the document, so only announce it.
-    if (ready && !documentIdRef.current) {
-      // Set at once, so another upload finishing now sees the selection.
-      documentIdRef.current = readyId;
-      selectDocument(readyId);
-      return;
-    }
-    showToast(`${fileName} is ready`, "success");
+  async function handleReady(id: string, fileName: string) {
+    await refresh();
+    // Handled in an effect, which sees the refreshed library.
+    setFinishedUploads((prev) => [...prev, { id, fileName }]);
   }
 
   function sendMessage() {

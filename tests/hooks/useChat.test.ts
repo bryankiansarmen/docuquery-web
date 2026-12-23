@@ -351,14 +351,53 @@ describe("useChat", () => {
       expect(result.current.messages).toMatchObject(turns("s1"));
     });
 
-    it("says when a session the user opened no longer exists", async () => {
+    it("says when a session the user opened no longer exists, and drops it from the list", async () => {
+      vi.mocked(listSessions).mockResolvedValueOnce([summary("s1"), summary("s2")]);
       const { result, onError } = await renderOnDocument();
       vi.mocked(getSessionMessages).mockResolvedValueOnce([]);
+      vi.mocked(listSessions).mockResolvedValueOnce([summary("s2")]);
 
       await act(async () => result.current.openSession("s1"));
 
       expect(onError).toHaveBeenCalledWith("This conversation is no longer available.");
       expect(result.current).toMatchObject({ sessionId: "", messages: [], status: "idle" });
+      expect(result.current.sessions).toEqual([summary("s2")]);
+    });
+
+    describe.each(["an opened session", "a restore"])("while %s is loading", (source) => {
+      async function renderLoading() {
+        const slow = deferred<ChatTurn[]>();
+        vi.mocked(getSessionMessages).mockReturnValueOnce(slow.promise);
+        if (source === "a restore") save("d1", "s1");
+        else save("d1");
+        const hook = await renderChat();
+        if (source !== "a restore") act(() => hook.result.current.openSession("s1"));
+        expect(hook.result.current).toMatchObject({ sessionId: "s1", status: "loading" });
+        return { ...hook, slow };
+      }
+
+      it("does not send", async () => {
+        const { result, slow } = await renderLoading();
+
+        act(() => result.current.send("q"));
+        await act(async () => slow.resolve(turns("s1")));
+
+        expect(streamAnswer).not.toHaveBeenCalled();
+        expect(result.current.messages).toMatchObject(turns("s1"));
+      });
+
+      it.each<[string, (chat: ReturnType<typeof useChat>) => void, string]>([
+        ["newChat", (chat) => chat.newChat(), "d1"],
+        ["selectDocument", (chat) => chat.selectDocument("d2"), "d2"],
+      ])("ignores the late response after %s", async (_, move, documentId) => {
+        const { result, slow } = await renderLoading();
+
+        await act(async () => move(result.current));
+        await act(async () => slow.resolve(turns("s1")));
+
+        expect(result.current).toMatchObject({ documentId, sessionId: "", messages: [], status: "idle" });
+        expect(saved()).toEqual([documentId, null]);
+      });
     });
   });
 
@@ -400,6 +439,26 @@ describe("useChat", () => {
       expect(saved()).toEqual(["d1", null]);
       expect(getSessionMessages).toHaveBeenCalledTimes(1);
       expect(onError).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [404, []],
+      [503, [["Session list failed"]]],
+    ])("reports a failed session list on restore unless it is a 404 (%i)", async (status, reported) => {
+      vi.mocked(listSessions).mockRejectedValue(new ApiError("Session list failed", status));
+
+      const { onError } = await renderOnDocument();
+
+      expect(onError.mock.calls).toEqual(reported);
+    });
+
+    it("still reports a 404 for the sessions of a document the user selects", async () => {
+      const { result, onError } = await renderChat();
+      vi.mocked(listSessions).mockRejectedValue(new ApiError("Document not found", 404));
+
+      await act(async () => result.current.selectDocument("d1"));
+
+      expect(onError).toHaveBeenCalledWith("Document not found");
     });
 
     it.each([

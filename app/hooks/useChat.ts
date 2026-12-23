@@ -59,6 +59,8 @@ function describe(error: unknown): string {
   return error instanceof ApiError ? error.message : "Could not reach the server. Please try again.";
 }
 
+const isNotFound = (error: unknown) => error instanceof ApiError && error.status === 404;
+
 function isRetryable(message?: Message): boolean {
   return message?.state === "failed" || message?.state === "stopped";
 }
@@ -101,7 +103,7 @@ export function useChat({ onError }: { onError?: (message: string) => void } = {
     answer?.abort();
   }, []);
 
-  const loadSessions = useCallback(async () => {
+  const loadSessions = useCallback(async ({ restoring = false } = {}) => {
     const request = ++listStartedRef.current;
     try {
       const sessions = await listSessions(stateRef.current.documentId);
@@ -109,6 +111,8 @@ export function useChat({ onError }: { onError?: (message: string) => void } = {
       listAppliedRef.current = request;
       update({ sessions });
     } catch (error) {
+      // The saved document may be gone, which the page finds out and cleans up itself.
+      if (restoring && isNotFound(error)) return;
       if (request === listStartedRef.current && request > listAppliedRef.current) {
         onErrorRef.current?.(describe(error));
       }
@@ -134,7 +138,7 @@ export function useChat({ onError }: { onError?: (message: string) => void } = {
         }
       } catch (error) {
         if (view !== viewRef.current) return;
-        if (!(error instanceof ApiError && error.status === 404)) {
+        if (!isNotFound(error)) {
           // Keep the id, so that opening the session again or a reload can recover.
           loadFailedRef.current = true;
           update({ status: "idle" });
@@ -153,7 +157,7 @@ export function useChat({ onError }: { onError?: (message: string) => void } = {
     const sessionId = load(STORAGE_KEYS.sessionId);
     if (documentId) {
       update({ documentId });
-      void loadSessions();
+      void loadSessions({ restoring: true });
       if (sessionId) void loadConversation(sessionId);
     }
     return () => {
@@ -177,9 +181,12 @@ export function useChat({ onError }: { onError?: (message: string) => void } = {
     (id: string) => {
       const { documentId, sessionId } = stateRef.current;
       if (!documentId || !id || (id === sessionId && !loadFailedRef.current)) return;
-      void loadConversation(id, () => onErrorRef.current?.("This conversation is no longer available."));
+      void loadConversation(id, () => {
+        onErrorRef.current?.("This conversation is no longer available.");
+        void loadSessions(); // the list still shows it
+      });
     },
-    [loadConversation],
+    [loadConversation, loadSessions],
   );
 
   const newChat = useCallback(() => {

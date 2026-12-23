@@ -118,12 +118,29 @@ describe("Home", () => {
   it("forgets a saved document that is no longer listed", async () => {
     localStorage.setItem("docuquery.documentId", "gone");
     localStorage.setItem("docuquery.sessionId", "s1");
+    const notFound = new ApiError("Document not found", 404);
+    vi.mocked(listSessions).mockRejectedValue(notFound);
+    vi.mocked(getSessionMessages).mockRejectedValue(notFound);
 
     await renderHome();
 
     expect(localStorage.getItem("docuquery.documentId")).toBeNull();
     expect(localStorage.getItem("docuquery.sessionId")).toBeNull();
-    expect(screen.queryByText("An earlier answer")).not.toBeInTheDocument();
+    expect(screen.queryByText("Document not found")).not.toBeInTheDocument();
+  });
+
+  it("selects a finished upload when the saved document turns out to be gone", async () => {
+    localStorage.setItem("docuquery.documentId", "gone");
+    vi.mocked(listDocuments).mockRejectedValue(new Error("503"));
+    const { container } = await renderHome();
+    vi.mocked(listDocuments).mockResolvedValue(library("b", "a", "old"));
+
+    await upload(container, "a.pdf", "b.pdf");
+    await advance(1500);
+
+    expect(heading()).toBe("a.pdf");
+    expect(localStorage.getItem("docuquery.documentId")).toBe("a");
+    expect(screen.getByText("b.pdf is ready")).toBeInTheDocument();
   });
 
   it("keeps a saved document that may be on a page not loaded yet", async () => {
