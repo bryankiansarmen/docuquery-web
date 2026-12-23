@@ -1,11 +1,13 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { createElement } from "react";
+import { createElement, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ApiError,
   getSessionMessages,
   getUploadStatus,
   listDocuments,
   listSessions,
+  streamAnswer,
   uploadDocument,
 } from "../../app/lib/api";
 import Home from "../../app/routes/home";
@@ -15,6 +17,7 @@ vi.mock("../../app/lib/api", async (importOriginal) => ({
   listDocuments: vi.fn(),
   listSessions: vi.fn(),
   getSessionMessages: vi.fn(),
+  streamAnswer: vi.fn(),
   uploadDocument: vi.fn(),
   getUploadStatus: vi.fn(),
 }));
@@ -43,7 +46,8 @@ describe("Home", () => {
     vi.useFakeTimers();
     vi.mocked(listDocuments).mockReset().mockResolvedValue(library("old"));
     vi.mocked(listSessions).mockReset().mockResolvedValue([]);
-    vi.mocked(getSessionMessages).mockReset();
+    vi.mocked(getSessionMessages).mockReset().mockResolvedValue([{ role: "assistant", content: "An earlier answer" }]);
+    vi.mocked(streamAnswer).mockReset();
     vi.mocked(uploadDocument)
       .mockReset()
       .mockImplementation(async (file) => ({
@@ -73,7 +77,6 @@ describe("Home", () => {
   it("leaves the user in the conversation they are reading", async () => {
     localStorage.setItem("docuquery.documentId", "old");
     vi.mocked(listSessions).mockResolvedValue([{ session_id: "s1", title: "Earlier chat", message_count: 1 }]);
-    vi.mocked(getSessionMessages).mockResolvedValue([{ role: "assistant", content: "An earlier answer" }]);
     const { container } = await renderHome();
     await act(async () => {
       fireEvent.click(screen.getByText("Earlier chat"));
@@ -114,11 +117,84 @@ describe("Home", () => {
 
   it("forgets a saved document that is no longer listed", async () => {
     localStorage.setItem("docuquery.documentId", "gone");
+    localStorage.setItem("docuquery.sessionId", "s1");
 
     await renderHome();
 
     expect(localStorage.getItem("docuquery.documentId")).toBeNull();
-    expect(listSessions).not.toHaveBeenCalled();
+    expect(localStorage.getItem("docuquery.sessionId")).toBeNull();
+    expect(screen.queryByText("An earlier answer")).not.toBeInTheDocument();
+  });
+
+  it("keeps a saved document that may be on a page not loaded yet", async () => {
+    localStorage.setItem("docuquery.documentId", "ancient");
+    localStorage.setItem("docuquery.sessionId", "s1");
+    vi.mocked(listDocuments).mockResolvedValue({ ...library("old"), total: 2 });
+    const { container } = await renderHome();
+
+    expect(screen.getByText("An earlier answer")).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toBeEnabled();
+
+    vi.mocked(listDocuments).mockResolvedValue({ ...library("a", "old"), total: 3 });
+    await upload(container, "a.pdf");
+    await advance(1500);
+
+    expect(screen.getByText("a.pdf is ready")).toBeInTheDocument();
+    expect(localStorage.getItem("docuquery.documentId")).toBe("ancient");
+  });
+
+  it("restores the saved conversation in StrictMode", async () => {
+    localStorage.setItem("docuquery.documentId", "old");
+    localStorage.setItem("docuquery.sessionId", "s1");
+
+    render(createElement(StrictMode, null, createElement(Home)));
+    await advance(0);
+
+    expect(localStorage.getItem("docuquery.documentId")).toBe("old");
+    expect(localStorage.getItem("docuquery.sessionId")).toBe("s1");
+    expect(screen.getByText("An earlier answer")).toBeInTheDocument();
+  });
+
+  it("does not claim an ongoing session when its messages could not be loaded", async () => {
+    localStorage.setItem("docuquery.documentId", "old");
+    localStorage.setItem("docuquery.sessionId", "s1");
+    vi.mocked(getSessionMessages).mockRejectedValue(new ApiError("Storage is down", 503));
+
+    await renderHome();
+
+    expect(screen.getByText("Storage is down")).toBeInTheDocument();
+    expect(screen.queryByText(/ongoing session/)).not.toBeInTheDocument();
+  });
+
+  it("streams an answer that can be stopped and retried", async () => {
+    localStorage.setItem("docuquery.documentId", "old");
+    vi.mocked(streamAnswer).mockImplementation(
+      ({ signal, onDelta }) =>
+        new Promise((_, reject) => {
+          onDelta("Hel");
+          signal.addEventListener("abort", () => reject(signal.reason));
+        }),
+    );
+    await renderHome();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Why?" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(screen.getByRole("textbox")).toHaveValue("");
+    expect(screen.getByText("Hel")).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    });
+    expect(screen.getByText("Hel")).toBeInTheDocument();
+    expect(screen.getByText("Stopped")).toBeInTheDocument();
+
+    vi.mocked(streamAnswer).mockRejectedValue(new ApiError("Model is busy", 502));
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    });
+
+    expect(screen.getAllByText("Why?")).toHaveLength(1);
+    expect(screen.queryByText("Stopped")).not.toBeInTheDocument();
+    expect(screen.getByText("Model is busy")).toBeInTheDocument();
   });
 
   it("says when the library could not be loaded", async () => {

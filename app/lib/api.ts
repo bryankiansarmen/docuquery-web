@@ -119,17 +119,6 @@ export async function getSessionMessages(documentId: string, sessionId: string):
   return data.messages ?? [];
 }
 
-export async function askQuestion(
-  message: string,
-  documentId: string,
-  sessionId?: string,
-): Promise<AskResponse> {
-  return (await apiFetch("/ask", {
-    method: "POST",
-    body: JSON.stringify({ message, document_id: documentId, session_id: sessionId || undefined }),
-  })) as AskResponse;
-}
-
 // An error inside a stream arrives after HTTP 200, so report it as a bad gateway.
 const STREAM_ERROR_STATUS = 502;
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ApiError, askQuestion, listDocuments } from "~/lib/api";
+import { ApiError, listDocuments, listSessions } from "~/lib/api";
 
 function stubFetch(status: number, body: unknown) {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status })));
@@ -18,7 +18,7 @@ describe("API client errors", () => {
   it("falls back to a status message when detail is not text", async () => {
     stubFetch(422, { detail: [{ msg: "x" }] });
 
-    await expect(askQuestion("q", "d")).rejects.toMatchObject({ message: "Request failed (422)" });
+    await expect(listSessions("d")).rejects.toMatchObject({ message: "Request failed (422)" });
   });
 });
 

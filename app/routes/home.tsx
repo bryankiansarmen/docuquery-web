@@ -1,14 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Route } from "./+types/home";
-import {
-  listSessions,
-  getSessionMessages,
-  askQuestion,
-  type DocumentMeta,
-  type SessionSummary,
-  type ChatTurn,
-  type UploadStatus,
-} from "../lib/api";
+import type { UploadStatus } from "../lib/api";
+import { useChat } from "../hooks/useChat";
 import { useDocuments } from "../hooks/useDocuments";
 import { useUploads } from "../hooks/useUploads";
 
@@ -17,34 +10,6 @@ export function meta({}: Route.MetaArgs) {
     { title: "DocuQuery Chat" },
     { name: "description", content: "Chat with your documents" },
   ];
-}
-
-type Message = ChatTurn & {
-  id: string;
-  source_file?: string;
-  error?: boolean;
-};
-
-const STORAGE_KEYS = {
-  documentId: "docuquery.documentId",
-  sessionId: "docuquery.sessionId",
-};
-
-function load(key: string): string {
-  try {
-    return window.localStorage.getItem(key) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function save(key: string, value: string) {
-  try {
-    if (value) window.localStorage.setItem(key, value);
-    else window.localStorage.removeItem(key);
-  } catch {
-    // ignore storage errors
-  }
 }
 
 function formatDate(value?: string | null): string {
@@ -99,14 +64,11 @@ function StatusDot({ status }: { status: "ready" | UploadStatus }) {
 }
 
 export default function Home() {
-  const { documents, status: libraryStatus, refresh } = useDocuments();
+  const { documents, total, status: libraryStatus, refresh } = useDocuments();
   const { uploads, uploadFiles } = useUploads({ onReady: (id, name) => void handleReady(id, name) });
-  const [documentId, setDocumentId] = useState("");
-  const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [sessionId, setSessionId] = useState("");
-  const [messages, setMessages] = useState<Message[]>([]);
+  const { documentId, sessionId, sessions, messages, status, selectDocument, openSession, newChat, send, stop, retry } =
+    useChat({ onError: (message) => showToast(message) });
   const [input, setInput] = useState("");
-  const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState<{ type: "error" | "success"; text: string } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -118,20 +80,12 @@ export default function Home() {
 
   const selectedDoc = documents.find((d) => d.document_id === documentId);
 
-  useEffect(() => {
-    const storedDocId = load(STORAGE_KEYS.documentId);
-    const storedSessionId = load(STORAGE_KEYS.sessionId);
-    setDocumentId(storedDocId);
-    setSessionId(storedSessionId);
-  }, []);
-
   // Once the library has first loaded, check the saved document against it.
   useEffect(() => {
     if (libraryStatus !== "ready" || restoredRef.current) return;
     restoredRef.current = true;
-    if (!documentId) return;
-    if (documents.some((d) => d.document_id === documentId)) void loadSessions(documentId);
-    else setDocumentId("");
+    // With more pages to load, the document may be on one of them.
+    if (documentId && !selectedDoc && total <= documents.length) selectDocument("");
   }, [libraryStatus, documents]);
 
   useEffect(() => {
@@ -144,16 +98,8 @@ export default function Home() {
   }, [documentId]);
 
   useEffect(() => {
-    save(STORAGE_KEYS.documentId, documentId);
-  }, [documentId]);
-
-  useEffect(() => {
-    save(STORAGE_KEYS.sessionId, sessionId);
-  }, [sessionId]);
-
-  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, loading]);
+  }, [messages, status]);
 
   useEffect(() => {
     return () => {
@@ -171,95 +117,23 @@ export default function Home() {
   async function handleReady(readyId: string, fileName: string) {
     const docs = await refresh();
     const ready = docs.find((d) => d.document_id === readyId);
-    // Without its row the page cannot show or query a document, so only announce it.
-    if (ready && !docs.some((d) => d.document_id === documentIdRef.current)) {
+    // Without its row the page cannot name the document, so only announce it.
+    if (ready && !documentIdRef.current) {
       // Set at once, so another upload finishing now sees the selection.
       documentIdRef.current = readyId;
-      setDocumentId(readyId);
-      setSessionId("");
-      await loadSessions(readyId);
+      selectDocument(readyId);
       return;
     }
     showToast(`${fileName} is ready`, "success");
   }
 
-  async function loadSessions(docId: string) {
-    try {
-      const list = await listSessions(docId);
-      setSessions(list);
-    } catch {
-      setSessions([]);
-    }
-  }
-
-  function selectDocument(doc: DocumentMeta) {
-    setDocumentId(doc.document_id);
-    setSessionId("");
-    setMessages([]);
-    setDrawerOpen(false);
-    void loadSessions(doc.document_id);
-  }
-
-  function newChat() {
-    setSessionId("");
-    setMessages([]);
-  }
-
-  async function openSession(session: SessionSummary) {
-    if (!documentId) return;
-    try {
-      const turns = await getSessionMessages(documentId, session.session_id);
-      setSessionId(session.session_id);
-      setDrawerOpen(false);
-      setMessages(
-        turns.map((t, i) => ({
-          ...t,
-          id: `${session.session_id}-${i}`,
-        })),
-      );
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Failed to load session");
-    }
-  }
-
-  async function sendMessage() {
-    const message = input.trim();
-    if (!message || loading) return;
-
-    if (!documentId) {
-      showToast("Select a document before asking a question");
-      return;
-    }
-
-    const userMsg: Message = { id: crypto.randomUUID(), role: "user", content: message };
-    setMessages((m) => [...m, userMsg]);
+  function sendMessage() {
+    if (status !== "idle" || !documentId || !input.trim()) return;
+    send(input);
     setInput("");
-    setLoading(true);
-
-    try {
-      const data = await askQuestion(message, documentId, sessionId || undefined);
-      if (data.session_id) setSessionId(data.session_id);
-      const assistantMsg: Message = {
-        id: crypto.randomUUID(),
-        role: "assistant",
-        content: data.answer,
-        source_file: data.source_file,
-      };
-      setMessages((m) => [...m, assistantMsg]);
-      if (documentId) await loadSessions(documentId);
-    } catch (e) {
-      const errMsg: Message = {
-        id: crypto.randomUUID(),
-        role: "assistant",
-        content: e instanceof Error ? e.message : "Something went wrong",
-        error: true,
-      };
-      setMessages((m) => [...m, errMsg]);
-    } finally {
-      setLoading(false);
-    }
   }
 
+  const lastMessage = messages.at(-1);
   const documentsLoading = libraryStatus === "loading";
   const connected = documentsLoading ? null : libraryStatus === "ready";
   const showUploadEmpty = !documentsLoading && documents.length === 0 && uploads.length === 0;
@@ -421,7 +295,10 @@ export default function Home() {
                     return (
                       <button
                         key={doc.document_id}
-                        onClick={() => selectDocument(doc)}
+                        onClick={() => {
+                          selectDocument(doc.document_id);
+                          setDrawerOpen(false);
+                        }}
                         className={`w-full flex items-start gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors ${
                           active
                             ? "bg-blue-50 dark:bg-blue-950/50 ring-1 ring-inset ring-blue-200 dark:ring-blue-900"
@@ -480,7 +357,10 @@ export default function Home() {
                   return (
                     <button
                       key={session.session_id}
-                      onClick={() => void openSession(session)}
+                      onClick={() => {
+                        openSession(session.session_id);
+                        setDrawerOpen(false);
+                      }}
                       className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors ${
                         active
                           ? "bg-blue-50 dark:bg-blue-950/50 ring-1 ring-inset ring-blue-200 dark:ring-blue-900"
@@ -510,14 +390,16 @@ export default function Home() {
             <div className="flex items-center gap-3">
               <div className="min-w-0">
                 <h1 className="font-medium text-sm truncate">
-                  {selectedDoc ? selectedDoc.file_name : "No document selected"}
+                  {selectedDoc ? selectedDoc.file_name : documentId ? "Saved document" : "No document selected"}
                 </h1>
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
                   {selectedDoc
                     ? `${selectedDoc.page_count ?? "?"} pages · ${selectedDoc.chunk_count ?? "?"} chunks${
-                        sessionId ? " · ongoing session" : ""
+                        sessionId && messages.length > 0 ? " · ongoing session" : ""
                       }`
-                    : "Choose a document from the list to start asking questions"}
+                    : documentId
+                      ? "Restored from your last visit"
+                      : "Choose a document from the list to start asking questions"}
                 </p>
               </div>
             </div>
@@ -525,7 +407,7 @@ export default function Home() {
 
           <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6">
             <div className="max-w-3xl mx-auto flex flex-col gap-4">
-              {messages.length === 0 && (
+              {messages.length === 0 && status !== "loading" && (
                 <div className="text-center text-gray-400 dark:text-gray-600 mt-24">
                   <div className="mx-auto w-14 h-14 rounded-2xl bg-blue-50 dark:bg-blue-950/50 flex items-center justify-center mb-4">
                     <ChatIcon className="size-7 text-blue-500 dark:text-blue-400" />
@@ -547,23 +429,35 @@ export default function Home() {
                     className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
                       msg.role === "user"
                         ? "bg-blue-600 text-white rounded-br-sm"
-                        : msg.error
+                        : msg.state === "failed" && !msg.content
                           ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 rounded-bl-sm"
                           : "bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100 rounded-bl-sm shadow-sm"
                     }`}
                   >
-                    <div>{msg.content}</div>
-                    {msg.source_file && (
+                    {msg.content && <div>{msg.content}</div>}
+                    {selectedDoc && msg.sources && msg.sources.length > 0 && (
                       <div className="mt-2 text-[11px] opacity-70 flex items-center gap-1.5">
                         <DocIcon className="size-3" />
-                        <span>Source: {msg.source_file}</span>
+                        <span>Source: {selectedDoc.file_name}</span>
+                      </div>
+                    )}
+                    {msg.state && (
+                      <div className={`flex items-center gap-3 text-xs ${msg.content ? "mt-2" : ""}`}>
+                        <span className={msg.state === "failed" ? "text-red-700 dark:text-red-300" : "opacity-70"}>
+                          {msg.state === "failed" ? msg.error : "Stopped"}
+                        </span>
+                        {msg === lastMessage && (
+                          <button onClick={retry} className="font-medium underline">
+                            Retry
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
                 </div>
               ))}
 
-              {loading && (
+              {(status === "loading" || status === "waiting") && (
                 <div className="flex justify-start">
                   <div className="rounded-2xl rounded-bl-sm bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 px-4 py-3 shadow-sm">
                     <div className="flex items-center gap-2">
@@ -576,10 +470,21 @@ export default function Home() {
                           />
                         ))}
                       </div>
-                      <span className="text-xs text-gray-500 dark:text-gray-400">Thinking…</span>
+                      <span className="text-xs text-gray-500 dark:text-gray-400">
+                        {status === "loading" ? "Loading conversation…" : "Thinking…"}
+                      </span>
                     </div>
                   </div>
                 </div>
+              )}
+
+              {(status === "waiting" || status === "streaming") && (
+                <button
+                  onClick={stop}
+                  className="self-start text-xs font-medium px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+                >
+                  Stop
+                </button>
               )}
               <div ref={messagesEndRef} />
             </div>
@@ -590,20 +495,20 @@ export default function Home() {
               className="max-w-3xl mx-auto flex gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
-                void sendMessage();
+                sendMessage();
               }}
             >
               <input
                 type="text"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                placeholder={selectedDoc ? "Type your question…" : "Select a document to start"}
+                placeholder={documentId ? "Type your question…" : "Select a document to start"}
                 className="flex-1 rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-4 py-2.5 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
-                disabled={loading || !selectedDoc}
+                disabled={status !== "idle" || !documentId}
               />
               <button
                 type="submit"
-                disabled={loading || !input.trim() || !selectedDoc}
+                disabled={status !== "idle" || !input.trim() || !documentId}
                 className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Send
