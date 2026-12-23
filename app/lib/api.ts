@@ -126,9 +126,37 @@ function interrupted(): ApiError {
   return new ApiError("The answer was interrupted.", STREAM_ERROR_STATUS);
 }
 
+/** The parts of an answer stream. Every failure is an ApiError. */
+async function* readAnswer(
+  body: ReadableStream<Uint8Array>,
+): AsyncGenerator<{ text: string } | { result: AskResponse }> {
+  try {
+    for await (const { event, data } of readSse(body)) {
+      if (event === "delta") {
+        const { text } = JSON.parse(data);
+        if (typeof text !== "string") throw interrupted();
+        yield { text };
+      } else if (event === "done") {
+        const result: AskResponse = JSON.parse(data);
+        if (typeof result?.answer !== "string") throw interrupted();
+        yield { result };
+      } else if (event === "error") {
+        const { detail } = JSON.parse(data);
+        if (typeof detail !== "string") throw interrupted();
+        throw new ApiError(detail, STREAM_ERROR_STATUS);
+      }
+    }
+  } catch (error) {
+    throw error instanceof ApiError ? error : interrupted();
+  }
+  throw interrupted();
+}
+
 /**
  * Ask a question, passing the answer to `onDelta` as it is written. Aborting
- * `signal` rejects with AbortError; every failure of the stream is an ApiError.
+ * `signal` rejects with AbortError. A request that never got an answer rejects
+ * with fetch's own TypeError, a refused one and every failure of the stream
+ * with an ApiError, and an error thrown by `onDelta` with that error.
  */
 export async function streamAnswer({
   message,
@@ -143,38 +171,23 @@ export async function streamAnswer({
   signal: AbortSignal;
   onDelta: (text: string) => void;
 }): Promise<AskResponse> {
-  const res = await apiRequest("/ask/stream", {
-    method: "POST",
-    body: JSON.stringify({ message, document_id: documentId, session_id: sessionId || undefined }),
-    signal,
-  }).catch((error: unknown) => {
-    signal.throwIfAborted();
-    throw error;
-  });
-  if (!res.body) throw interrupted();
-
   try {
-    for await (const { event, data } of readSse(res.body)) {
+    const res = await apiRequest("/ask/stream", {
+      method: "POST",
+      body: JSON.stringify({ message, document_id: documentId, session_id: sessionId || undefined }),
+      signal,
+    });
+    if (!res.body) throw interrupted();
+
+    for await (const part of readAnswer(res.body)) {
       // Events already received must not be delivered after a stop.
       signal.throwIfAborted();
-      if (event === "delta") {
-        const { text } = JSON.parse(data);
-        if (typeof text !== "string") throw interrupted();
-        onDelta(text);
-      } else if (event === "done") {
-        const result: AskResponse = JSON.parse(data);
-        if (typeof result?.answer !== "string") throw interrupted();
-        return result;
-      } else if (event === "error") {
-        const { detail } = JSON.parse(data);
-        if (typeof detail !== "string") throw interrupted();
-        throw new ApiError(detail, STREAM_ERROR_STATUS);
-      }
+      if ("result" in part) return part.result;
+      onDelta(part.text);
     }
+    throw interrupted();
   } catch (error) {
     signal.throwIfAborted();
-    throw error instanceof ApiError ? error : interrupted();
+    throw error;
   }
-  signal.throwIfAborted();
-  throw interrupted();
 }

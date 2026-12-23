@@ -4,6 +4,45 @@ const API_URL = (serverEnv("API_URL") ?? "http://localhost:8000").replace(/\/+$/
 const API_KEY = serverEnv("API_KEY") ?? "";
 const TENANT_ID = serverEnv("TENANT_ID") ?? "";
 
+// Everything else (credentials, forwarding and connection headers) stays here.
+const FORWARDED_HEADERS = ["accept", "accept-language", "content-type"];
+
+// Node's fetch decompresses the body, and the connection to the API is its own.
+const DROPPED_RESPONSE_HEADERS = [
+  "content-encoding",
+  "content-length",
+  "connection",
+  "keep-alive",
+  "transfer-encoding",
+];
+
+/** The reply for a browser that has left. Nobody reads it, and nothing failed upstream. */
+function browserLeft(): Response {
+  return new Response(null, { status: 499 });
+}
+
+/**
+ * Pass `body` through. Once `signal` is aborted the browser is gone, so the
+ * failed read this causes just ends the stream: the dev server would report it
+ * as a server error. Any other failure still breaks the stream.
+ */
+function endQuietlyOnAbort(body: ReadableStream<Uint8Array>, signal: AbortSignal): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  return new ReadableStream({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (done) controller.close();
+        else controller.enqueue(value);
+      } catch (error) {
+        if (!signal.aborted) throw error;
+        controller.close();
+      }
+    },
+    cancel: (reason) => reader.cancel(reason),
+  });
+}
+
 async function forward(request: Request): Promise<Response> {
   // This proxy attaches a server-side credential, so never act on a request a
   // third-party site initiated (CSRF) even when credentials are not cookies.
@@ -15,20 +54,22 @@ async function forward(request: Request): Promise<Response> {
   const path = url.pathname.replace(/^\/api/, "") || "/";
   const target = `${API_URL}${path}${url.search}`;
 
-  const headers = new Headers(request.headers);
-  headers.delete("host");
-  headers.delete("cookie");
-  headers.delete("origin");
-  headers.delete("referer");
-  headers.delete("x-api-key");
-  headers.delete("x-tenant-id");
+  const headers = new Headers();
+  for (const name of FORWARDED_HEADERS) {
+    const value = request.headers.get(name);
+    if (value !== null) headers.set(name, value);
+  }
   if (API_KEY) headers.set("X-API-Key", API_KEY);
   if (TENANT_ID) headers.set("X-Tenant-Id", TENANT_ID);
 
-  const body =
-    request.method === "GET" || request.method === "HEAD"
-      ? undefined
-      : await request.arrayBuffer();
+  let body: ArrayBuffer | undefined;
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    try {
+      body = await request.arrayBuffer();
+    } catch {
+      return browserLeft();
+    }
+  }
 
   try {
     const response = await fetch(target, {
@@ -40,21 +81,17 @@ async function forward(request: Request): Promise<Response> {
       signal: request.signal,
     });
     const responseHeaders = new Headers(response.headers);
-    // Node's fetch decompresses the body; forwarding these would corrupt it.
-    responseHeaders.delete("content-encoding");
-    responseHeaders.delete("content-length");
-    responseHeaders.delete("transfer-encoding");
+    for (const name of DROPPED_RESPONSE_HEADERS) responseHeaders.delete(name);
     // The server's compression middleware would hold back small event writes.
     if (responseHeaders.get("content-type")?.startsWith("text/event-stream")) {
       responseHeaders.set("cache-control", "no-cache, no-transform");
     }
-    return new Response(response.body, {
+    return new Response(response.body && endQuietlyOnAbort(response.body, request.signal), {
       status: response.status,
       headers: responseHeaders,
     });
   } catch {
-    // The browser left: nobody will read this, and nothing failed upstream.
-    if (request.signal.aborted) return new Response(null, { status: 499 });
+    if (request.signal.aborted) return browserLeft();
     return Response.json(
       { detail: "The document service is unavailable" },
       { status: 502 },

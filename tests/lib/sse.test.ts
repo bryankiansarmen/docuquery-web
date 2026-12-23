@@ -157,6 +157,16 @@ describe("streamAnswer", () => {
     expect(onDelta).toHaveBeenCalledTimes(1);
   });
 
+  it("rethrows an error of the onDelta callback as itself", async () => {
+    stubStream(streamOf([delta], { close: false }));
+    const bug = new Error("bug in the page");
+    const onDelta = () => {
+      throw bug;
+    };
+
+    await expect(ask({ onDelta })).rejects.toBe(bug);
+  });
+
   it("rejects with AbortError when the aborted read fails", async () => {
     const controller = new AbortController();
     stubStream(
