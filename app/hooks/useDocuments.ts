@@ -9,19 +9,26 @@ function merge(first: DocumentMeta[], rest: DocumentMeta[]): DocumentMeta[] {
   return [...first, ...rest.filter((d) => !seen.has(d.document_id))];
 }
 
-/** The document library: loaded on mount, newest first, one page at a time. */
-export function useDocuments() {
+/**
+ * The document library: loaded on mount, newest first, one page at a time.
+ * `onError` is called for each load that fails, except those of `loadMore`'s next page.
+ */
+export function useDocuments({ onError }: { onError?: (background: boolean) => void } = {}) {
   const [documents, setDocuments] = useState<DocumentMeta[]>([]);
   const [total, setTotal] = useState(0);
   const [status, setStatus] = useState<LibraryStatus>("loading");
-  const [failures, setFailures] = useState(0); // also counts one that follows another
 
   // Refs hold what async callbacks must read after other requests have finished.
+  const onErrorRef = useRef(onError);
   const documentsRef = useRef<DocumentMeta[]>([]);
   const totalRef = useRef(0);
   const startedRef = useRef(0);
   const appliedRef = useRef(0); // the newest refresh that succeeded
   const loadingMoreRef = useRef(false);
+
+  useEffect(() => {
+    onErrorRef.current = onError;
+  });
 
   const show = useCallback((docs: DocumentMeta[], count: number) => {
     documentsRef.current = docs;
@@ -30,8 +37,11 @@ export function useDocuments() {
     setTotal(count);
   }, []);
 
-  /** Reload the first page. Never rejects: resolves with the documents shown. */
-  const refresh = useCallback(async (): Promise<DocumentMeta[]> => {
+  /**
+   * Reload the first page. Never rejects: resolves with the documents shown.
+   * `background` marks a reload that the user did not ask for.
+   */
+  const refresh = useCallback(async ({ background = false } = {}): Promise<DocumentMeta[]> => {
     const request = ++startedRef.current;
     try {
       const page = await listDocuments();
@@ -44,7 +54,7 @@ export function useDocuments() {
       // A failure changes no documents, so an older refresh may still apply.
       if (request > appliedRef.current) {
         setStatus("error");
-        setFailures((count) => count + 1);
+        onErrorRef.current?.(background);
       }
     }
     return documentsRef.current;
@@ -73,5 +83,5 @@ export function useDocuments() {
     void refresh();
   }, [refresh]);
 
-  return { documents, total, status, failures, refresh, loadMore };
+  return { documents, total, status, refresh, loadMore };
 }

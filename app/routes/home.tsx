@@ -24,9 +24,11 @@ export function meta({}: Route.MetaArgs) {
 }
 
 export default function Home() {
-  const { documents, total, status: libraryStatus, failures, refresh, loadMore } = useDocuments();
+  const { toasts, showToast, showMinorError } = useToast();
+  const { documents, total, status: libraryStatus, refresh, loadMore } = useDocuments({
+    onError: (background) => (background ? showMinorError : showToast)("Couldn't load your documents"),
+  });
   const { uploads, uploadFiles, dismiss } = useUploads({ onReady: (id, name) => void handleReady(id, name) });
-  const { toasts, showToast } = useToast();
   const { documentId, sessionId, sessions, messages, status, selectDocument, openSession, newChat, send, stop, retry } =
     useChat({ onError: showToast });
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -50,10 +52,6 @@ export default function Home() {
     if (documentId && isGone(documentId)) selectDocument("");
   }, [libraryStatus, documents]);
 
-  useEffect(() => {
-    if (failures > 0) showToast("Couldn't load your documents");
-  }, [failures]);
-
   // Select a finished upload only if the user has nothing open to be taken from.
   useEffect(() => {
     if (finishedUploads.length === 0) return;
@@ -72,7 +70,7 @@ export default function Home() {
   }, [finishedUploads]);
 
   async function handleReady(id: string, fileName: string) {
-    await refresh();
+    await refresh({ background: true });
     // Handled in an effect, which sees the refreshed library.
     setFinishedUploads((prev) => [...prev, { id, fileName }]);
   }

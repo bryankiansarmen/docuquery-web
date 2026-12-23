@@ -15,8 +15,19 @@ export function useToast() {
     const id = ++lastIdRef.current;
     setToasts((prev) => ({ ...prev, [type]: { id, text } }));
     window.clearTimeout(timersRef.current[type]);
-    timersRef.current[type] = window.setTimeout(() => setToasts((prev) => ({ ...prev, [type]: undefined })), TOAST_MS);
+    timersRef.current[type] = window.setTimeout(() => {
+      timersRef.current[type] = undefined;
+      setToasts((prev) => ({ ...prev, [type]: undefined }));
+    }, TOAST_MS);
   }, []);
 
-  return { toasts, showToast };
+  /** Show an error that matters less than any other still on screen. */
+  const showMinorError = useCallback(
+    (text: string) => {
+      if (timersRef.current.error === undefined) showToast(text);
+    },
+    [showToast],
+  );
+
+  return { toasts, showToast, showMinorError };
 }

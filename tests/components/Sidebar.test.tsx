@@ -16,6 +16,7 @@ import {
   type DocumentMeta,
 } from "../../app/lib/api";
 import Home from "../../app/routes/home";
+import { recordAnnouncements } from "../liveRegions";
 import { stubViewport } from "../viewport";
 
 vi.mock("../../app/lib/api", async (importOriginal) => ({
@@ -509,7 +510,10 @@ describe("Home", () => {
       act(async () => fireEvent.drop(document.body, { dataTransfer: { types: ["Files"], files } }));
     const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
     const toggleName = () => document.querySelector("[aria-controls]")!.getAttribute("aria-label");
-    const log = () => screen.getByRole("log");
+    const log = () => screen.getByRole("log", { name: "Upload progress" });
+    // Not the announcement for screen readers, which may have the same words.
+    const banner = (text: string) => screen.queryByText(text, { ignore: "[role=log] *" });
+    const ONLY_PDF = "Only PDF files are supported";
 
     beforeEach(async () => {
       vi.useFakeTimers();
@@ -542,14 +546,13 @@ describe("Home", () => {
       await drop(pdf(name));
       await advance(1500);
 
-      const error = screen.getByRole("alert");
-      expect(error).toHaveTextContent(text);
-      expect(error.closest("[inert], .sr-only")).toBeNull();
+      expect(banner(text)).toBeInTheDocument();
+      expect(banner(text)!.closest("[inert], .sr-only")).toBeNull();
       expect(toggleName()).toBe("Toggle documents and sessions, 1 failed upload");
       expect(document.querySelector("[aria-controls]")).toHaveTextContent("1");
 
       await advance(4000);
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(banner(text)).not.toBeInTheDocument();
       expect(toggleName()).toBe("Toggle documents and sessions, 1 failed upload");
 
       fireEvent.click(document.querySelector("[aria-controls]")!);
@@ -560,12 +563,12 @@ describe("Home", () => {
 
     it("sums up uploads that fail together, or one soon after another", async () => {
       await drop(new File([], "1.txt"), new File([], "2.txt"), pdf("bad.pdf"));
-      expect(screen.getByRole("alert")).toHaveTextContent("2 uploads failed: 1.txt, 2.txt");
+      expect(banner("2 uploads failed: 1.txt, 2.txt")).toBeInTheDocument();
 
       await advance(1500);
-      expect(screen.getByRole("alert")).toHaveTextContent("3 uploads failed: bad.pdf, 1.txt, 2.txt");
+      expect(banner("3 uploads failed: bad.pdf, 1.txt, 2.txt")).toBeInTheDocument();
       await drop(new File([], "4.txt"));
-      expect(screen.getByRole("alert")).toHaveTextContent("4 uploads failed: 4.txt, bad.pdf, 1.txt and 1 more");
+      expect(banner("4 uploads failed: 4.txt, bad.pdf, 1.txt and 1 more")).toBeInTheDocument();
       expect(toggleName()).toBe("Toggle documents and sessions, 4 failed uploads");
     });
 
@@ -573,7 +576,7 @@ describe("Home", () => {
       await drop(pdf("bad.pdf"), pdf("slow.pdf"), pdf("good.pdf"));
       await advance(1500);
 
-      expect(screen.getByRole("alert")).toHaveTextContent("bad.pdf failed. No text found");
+      expect(banner("bad.pdf failed. No text found")).toBeInTheDocument();
       expect(log()).toHaveTextContent("slow.pdf: Processing");
       expect(log()).toHaveTextContent("good.pdf is ready");
     });
@@ -588,7 +591,48 @@ describe("Home", () => {
       expect(log().closest("[inert]")).toBeNull();
 
       await drop(new File([], "notes.txt"));
-      expect(log()).not.toHaveTextContent("notes.txt"); // the alert says it
+      expect(log()).not.toHaveTextContent("notes.txt"); // failures have a region of their own
+    });
+
+    it("announces nothing when one of two failures is dismissed", async () => {
+      await drop(new File([], "one.txt"), new File([], "two.txt"));
+      expect(banner("2 uploads failed: one.txt, two.txt")).toBeInTheDocument();
+      const announced = recordAnnouncements();
+
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss one.txt", hidden: true }));
+
+      expect(banner(`two.txt failed. ${ONLY_PDF}`)).toBeInTheDocument();
+      expect(announced()).toEqual([]);
+    });
+
+    it("announces a failure soon after another on its own, with its reason", async () => {
+      const announced = recordAnnouncements();
+
+      await drop(new File([], "one.txt"));
+      expect(announced()).toEqual([`one.txt failed. ${ONLY_PDF}`]);
+      await advance(1000);
+      await drop(new File([], "two.txt"));
+      expect(announced()).toEqual([`two.txt failed. ${ONLY_PDF}`]);
+      await advance(5000); // the banner goes away
+      expect(announced()).toEqual([]);
+    });
+
+    it.each([3, 30])("announces each of %i files rejected in one drop once", async (count) => {
+      const names = Array.from({ length: count }, (_, i) => `${i + 1}.txt`);
+      const announced = recordAnnouncements();
+
+      await drop(...names.map((name) => new File([], name)));
+
+      expect(announced()).toEqual(names.map((name) => `${name} failed. ${ONLY_PDF}`));
+    });
+
+    it("keeps the regions for screen readers short", async () => {
+      for (let i = 1; i <= 25; i++) await drop(new File([], `${i}.txt`));
+
+      const failures = screen.getByRole("log", { name: "Upload failures" });
+      expect(failures).toHaveAttribute("aria-live", "assertive");
+      expect(failures.children).toHaveLength(20);
+      expect(failures).toHaveTextContent(/25\.txt failed/);
     });
 
     it("announces a finished upload once, whether or not it is opened", async () => {

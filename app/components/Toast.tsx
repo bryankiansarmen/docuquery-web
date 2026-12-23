@@ -10,10 +10,17 @@ const COLORS: Record<ToastType, string> = {
     "bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300 border-green-200 dark:border-green-800/50",
 };
 
-/** A line above the page, and above the drawer too. Only errors are announced. */
-export function Banner({ type, children }: { type: ToastType; children: ReactNode }) {
+type BannerProps = {
+  type: ToastType;
+  /** Have screen readers read it at once, and again whenever its text changes. */
+  announce?: boolean;
+  children: ReactNode;
+};
+
+/** A line above the page, and above the drawer too. */
+export function Banner({ type, announce, children }: BannerProps) {
   return (
-    <div role={type === "error" ? "alert" : undefined} className="relative z-50 bg-white dark:bg-gray-950">
+    <div role={announce ? "alert" : undefined} className="relative z-50 bg-white dark:bg-gray-950">
       <p className={`px-4 py-2 text-sm border-b wrap-anywhere ${COLORS[type]}`}>{children}</p>
     </div>
   );
@@ -25,7 +32,7 @@ export function Toast({ toasts: { error, success } }: { toasts: Toasts }) {
     <>
       {/* The key makes the same words a new message, which is read again. */}
       {error && (
-        <Banner key={`error-${error.id}`} type="error">
+        <Banner key={`error-${error.id}`} type="error" announce>
           {error.text}
         </Banner>
       )}

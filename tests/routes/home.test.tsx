@@ -292,6 +292,49 @@ describe("Home", () => {
     expect(screen.getByText("Offline")).toBeInTheDocument();
   });
 
+  it("keeps another error on screen when the refresh after an upload fails", async () => {
+    localStorage.setItem("docuquery.documentId", "old");
+    vi.mocked(listSessions).mockResolvedValue([{ session_id: "s1", title: "Earlier chat", message_count: 1 }]);
+    vi.mocked(getSessionMessages).mockRejectedValue(new ApiError("Storage is down", 503));
+    const { container } = await renderHome();
+    vi.mocked(listDocuments).mockRejectedValue(new Error("503"));
+    await upload(container, "a.pdf");
+    await advance(1000);
+    await act(async () => {
+      fireEvent.click(screen.getByText("Earlier chat"));
+    });
+
+    await advance(500);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Storage is down");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    await advance(3500);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument(); // it was not kept for longer either
+  });
+
+  it("says that the refresh after an upload failed when no other error is showing", async () => {
+    const { container } = await renderHome();
+    vi.mocked(listDocuments).mockRejectedValue(new Error("503"));
+
+    await upload(container, "a.pdf");
+    await advance(1500);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load your documents");
+  });
+
+  it("says when the first load fails even while another error is showing", async () => {
+    localStorage.setItem("docuquery.documentId", "old");
+    vi.mocked(listSessions).mockRejectedValue(new ApiError("Storage is down", 503));
+    let fail!: (error: Error) => void;
+    vi.mocked(listDocuments).mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    await renderHome();
+    expect(screen.getByRole("alert")).toHaveTextContent("Storage is down");
+
+    await act(async () => fail(new Error("503")));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load your documents");
+  });
+
   it("shows why an upload failed", async () => {
     const { container } = await renderHome();
 

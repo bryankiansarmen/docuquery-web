@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { UploadTask } from "../hooks/useUploads";
 import { TOAST_MS } from "../hooks/useToast";
 import type { UploadStatus } from "../lib/api";
@@ -61,8 +61,10 @@ export function UploadRow({ task, onDismiss }: { task: UploadTask; onDismiss: ()
 
 const MAX_NAMES = 3;
 
+const describeFailure = ({ fileName, message = "" }: UploadTask) => `${fileName} failed. ${message}`;
+
 function describeFailures(failed: UploadTask[]): string {
-  if (failed.length === 1) return `${failed[0].fileName} failed. ${failed[0].message ?? ""}`;
+  if (failed.length === 1) return describeFailure(failed[0]);
   const names = failed.slice(0, MAX_NAMES).map((task) => task.fileName);
   const others = failed.length - names.length;
   return `${failed.length} uploads failed: ${names.join(", ")}${others > 0 ? ` and ${others} more` : ""}`;
@@ -90,42 +92,61 @@ function useRecentFailures(uploads: UploadTask[]): UploadTask[] {
 
 const MAX_LOG_ENTRIES = 20;
 
-/** What to tell screen readers about uploads that go on or finish. Failures have their own alert. */
-function useProgressLog(uploads: UploadTask[]) {
-  const [entries, setEntries] = useState<{ id: number; text: string }[]>([]);
-  const previousRef = useRef<UploadTask[]>([]);
+type LogEntry = { id: number; text: string };
+
+/** Entries are added and not replaced or rewritten, so that each is read, and only once. */
+function useLog() {
+  const [entries, setEntries] = useState<LogEntry[]>([]);
   const lastIdRef = useRef(0);
 
-  useEffect(() => {
-    const previous = previousRef.current;
-    previousRef.current = uploads;
-    // A processed upload leaves the list, and so does a failed one that was dismissed.
-    const finished = previous
-      .filter((task) => task.status !== "failed" && !uploads.some((u) => u.id === task.id))
-      .map((task) => `${task.fileName} is ready`);
-    const changed = uploads
-      .filter((task) => task.status !== "failed" && previous.find((p) => p.id === task.id)?.status !== task.status)
-      .map((task) => `${task.fileName}: ${STATUS_LABELS[task.status]}${task.message ? `. ${task.message}` : ""}`);
-    const news = [...finished, ...changed].map((text) => ({ id: ++lastIdRef.current, text }));
-    if (news.length > 0) setEntries((prev) => [...prev, ...news].slice(-MAX_LOG_ENTRIES));
-  }, [uploads]);
+  const add = useCallback((texts: string[]) => {
+    if (texts.length === 0) return;
+    const added = texts.map((text) => ({ id: ++lastIdRef.current, text }));
+    // Drop old entries only, never one that has just been added.
+    setEntries((prev) => [...prev, ...added].slice(-Math.max(MAX_LOG_ENTRIES, added.length)));
+  }, []);
 
-  return entries;
+  return [entries, add] as const;
+}
+
+function Log({ label, entries, assertive }: { label: string; entries: LogEntry[]; assertive?: boolean }) {
+  return (
+    <div role="log" aria-label={label} aria-live={assertive ? "assertive" : "polite"} className="sr-only">
+      {entries.map(({ id, text }) => (
+        <p key={id}>{text}</p>
+      ))}
+    </div>
+  );
 }
 
 /** News about uploads. Belongs outside the drawer, which is hidden and silent while closed. */
 export function UploadNews({ uploads }: { uploads: UploadTask[] }) {
-  const failures = useRecentFailures(uploads);
-  const entries = useProgressLog(uploads);
+  const recentFailures = useRecentFailures(uploads);
+  const [failures, addFailures] = useLog();
+  const [progress, addProgress] = useLog();
+  const previousRef = useRef<UploadTask[]>([]);
+
+  useEffect(() => {
+    const previous = previousRef.current;
+    previousRef.current = uploads;
+    const changed = uploads.filter((task) => previous.find((p) => p.id === task.id)?.status !== task.status);
+    // A processed upload leaves the list, and so does a failed one that was dismissed.
+    const finished = previous.filter((task) => task.status !== "failed" && !uploads.some((u) => u.id === task.id));
+    addFailures(changed.filter((task) => task.status === "failed").map(describeFailure));
+    addProgress([
+      ...finished.map((task) => `${task.fileName} is ready`),
+      ...changed
+        .filter((task) => task.status !== "failed")
+        .map((task) => `${task.fileName}: ${STATUS_LABELS[task.status]}${task.message ? `. ${task.message}` : ""}`),
+    ]);
+  }, [uploads, addFailures, addProgress]);
+
   return (
     <>
-      {failures.length > 0 && <Banner type="error">{describeFailures(failures)}</Banner>}
-      {/* Entries are added and not replaced, so that none is lost before it is read. */}
-      <div role="log" aria-label="Upload progress" className="sr-only">
-        {entries.map(({ id, text }) => (
-          <p key={id}>{text}</p>
-        ))}
-      </div>
+      {/* Not announced: its text changes with every failure and every row that is dismissed. */}
+      {recentFailures.length > 0 && <Banner type="error">{describeFailures(recentFailures)}</Banner>}
+      <Log label="Upload failures" entries={failures} assertive />
+      <Log label="Upload progress" entries={progress} />
     </>
   );
 }
