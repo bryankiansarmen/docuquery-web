@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatThread } from "../../app/components/ChatThread";
 import type { ChatStatus, Message } from "../../app/hooks/useChat";
 
@@ -31,6 +31,12 @@ const thread = (messages: Message[], status: ChatStatus = "idle", documentName: 
 describe("ChatThread", () => {
   beforeEach(() => {
     markdownRenders.mockClear();
+    // The pace at which a growing answer is shown.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("invites a question about the open document", () => {
@@ -79,6 +85,22 @@ describe("ChatThread", () => {
     rerender(thread([...earlier, answer("a2", "Second")], "streaming"));
 
     expect(markdownRenders.mock.calls).toEqual([["Second"]]);
+  });
+
+  it("does not parse a fast answer again for every piece", () => {
+    const growing = (content: string) => thread([question("u1"), answer("a1", content)], "streaming");
+    const { rerender } = render(growing("1"));
+    act(() => vi.advanceTimersByTime(100));
+    markdownRenders.mockClear();
+
+    for (const content of ["12", "123", "1234"]) rerender(growing(content));
+    expect(markdownRenders).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(100));
+    expect(markdownRenders.mock.calls).toEqual([["1234"]]);
+
+    rerender(growing("12345"));
+    rerender(thread([question("u1"), answer("a1", "12345")]));
+    expect(screen.getByText("12345")).toBeInTheDocument();
   });
 
   describe("announcements", () => {
@@ -135,6 +157,8 @@ describe("ChatThread", () => {
   describe("scrolling", () => {
     // jsdom has no layout: the thread is 500 px high and `contentHeight` long.
     let contentHeight = 0;
+    let threadHeight = 0;
+    let notifyResize: (target: Element) => void;
     const scroller = () => screen.getByRole("region", { name: "Conversation" });
     const jump = () => screen.queryByRole("button", { name: "Jump to latest" });
     const scrollTo = (top: number) => {
@@ -145,12 +169,23 @@ describe("ChatThread", () => {
 
     beforeEach(() => {
       contentHeight = 2000;
+      threadHeight = 500;
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(callback: (entries: { target: Element }[]) => void) {
+            notifyResize = (target) => act(() => callback([{ target }]));
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
       vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => contentHeight);
-      vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(500);
+      vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(() => threadHeight);
       let top = 0;
       vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(() => top);
       vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation((value) => {
-        top = Math.max(0, Math.min(value, contentHeight - 500));
+        top = Math.max(0, Math.min(value, contentHeight - threadHeight));
       });
     });
 
@@ -194,7 +229,7 @@ describe("ChatThread", () => {
     it("does not pull back a user who is starting to scroll up", () => {
       vi.useFakeTimers();
       const { rerender } = render(thread(opened, "streaming"));
-      fireEvent.wheel(scroller());
+      fireEvent.wheel(scroller(), { deltaY: -20 });
       scrollTo(1480);
 
       rerender(thread([opened[0], answer("a1", "One two")], "streaming"));
@@ -202,8 +237,89 @@ describe("ChatThread", () => {
 
       vi.advanceTimersByTime(1000);
       rerender(thread([opened[0], answer("a1", "One two three")], "streaming"));
+      act(() => vi.advanceTimersByTime(100));
       expect(scroller().scrollTop).toBe(1500);
-      vi.useRealTimers();
+    });
+
+    it.each([
+      ["wheel", () => fireEvent.wheel(scroller(), { deltaY: 100 })],
+      ["key", () => fireEvent.keyDown(scroller(), { key: "End" })],
+      [
+        "touch",
+        () => {
+          fireEvent.touchStart(scroller(), { touches: [{ clientY: 300 }] });
+          fireEvent.touchMove(scroller(), { touches: [{ clientY: 200 }] });
+        },
+      ],
+    ])("keeps following when the user scrolls down by %s", (_, scrollDown) => {
+      const { rerender } = render(thread(opened, "streaming"));
+      scrollDown();
+
+      contentHeight = 2300;
+      rerender(thread([opened[0], answer("a1", "One two")], "streaming"));
+
+      expect(scroller().scrollTop).toBe(1800);
+    });
+
+    it.each([
+      ["key", () => fireEvent.keyDown(scroller(), { key: "ArrowUp" })],
+      [
+        "touch",
+        () => {
+          fireEvent.touchStart(scroller(), { touches: [{ clientY: 200 }] });
+          fireEvent.touchMove(scroller(), { touches: [{ clientY: 210 }] });
+        },
+      ],
+    ])("lets go when the user scrolls up by %s", (_, scrollUp) => {
+      const { rerender } = render(thread(opened, "streaming"));
+      scrollUp();
+
+      contentHeight = 2300;
+      rerender(thread([opened[0], answer("a1", "One two")], "streaming"));
+
+      expect(scroller().scrollTop).toBe(1500);
+    });
+
+    it("keeps the end in view when the composer grows", () => {
+      render(thread(opened));
+
+      threadHeight = 400;
+      notifyResize(scroller());
+
+      expect(scroller().scrollTop).toBe(1600);
+      expect(jump()).not.toBeInTheDocument();
+    });
+
+    it("keeps the end in view when the content grows after layout", () => {
+      render(thread(opened));
+
+      contentHeight = 2300; // a font has loaded
+      notifyResize(scroller().firstElementChild!);
+
+      expect(scroller().scrollTop).toBe(1800);
+    });
+
+    it("stays in place when the user opens the passages", async () => {
+      const sources = [{ page: 3, excerpt: "Fifteen days" }];
+      render(thread([question("u1"), answer("a1", "One", { sources })]));
+      await userEvent.click(screen.getByText("Passages used (1)"));
+
+      contentHeight = 2300;
+      notifyResize(scroller().firstElementChild!);
+
+      expect(scroller().scrollTop).toBe(1500);
+      expect(jump()).toBeInTheDocument();
+    });
+
+    it("leaves a reader further up alone when sizes change", () => {
+      render(thread(opened));
+      scrollTo(200);
+
+      threadHeight = 400;
+      notifyResize(scroller());
+
+      expect(scroller().scrollTop).toBe(200);
+      expect(jump()).toBeInTheDocument();
     });
 
     it("scrolls to the user's own new message", () => {

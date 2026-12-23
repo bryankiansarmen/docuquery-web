@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type TouchEvent,
+  type WheelEvent,
+} from "react";
 import type { ChatStatus, Message } from "../hooks/useChat";
 import { ArrowDownIcon, ChatIcon } from "./icons";
 import { MessageBubble } from "./MessageBubble";
@@ -6,6 +15,8 @@ import { MessageBubble } from "./MessageBubble";
 const FOLLOW_DISTANCE_PX = 80;
 // New text arrives more often than this, and would undo each small step of a scroll.
 const SCROLL_GESTURE_MS = 150;
+// Rest between two updates of a growing answer, which is parsed from the start each time.
+const GROWTH_INTERVAL_MS = 100;
 
 const isAnswering = (status: ChatStatus) => status === "waiting" || status === "streaming";
 
@@ -37,12 +48,34 @@ function useAnnouncement(messages: Message[], status: ChatStatus): string {
   return announcement;
 }
 
+/** The messages to show: at most ten updates a second while an answer grows. */
+function usePacedMessages(messages: Message[], status: ChatStatus): Message[] {
+  const [paced, setPaced] = useState<Message[]>([]);
+  const latestRef = useRef(messages);
+  const isStreaming = status === "streaming";
+
+  useEffect(() => {
+    latestRef.current = messages;
+  });
+
+  // Starts again after each update, so that a slow one is still followed by a rest.
+  useEffect(() => {
+    if (!isStreaming) return;
+    const timer = window.setInterval(() => setPaced(latestRef.current), GROWTH_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, [isStreaming, paced]);
+
+  const isSameAnswer = paced.at(-1)?.id === messages.at(-1)?.id;
+  return isStreaming && isSameAnswer ? paced : messages;
+}
+
 /** Keep the end of the thread in view, unless the user has scrolled up to read. */
 function useFollowEnd(messages: Message[], status: ChatStatus) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const followingRef = useRef(true);
-  const gestureAtRef = useRef(-Infinity); // when the user last scrolled
+  const pausedAtRef = useRef(-Infinity); // when the user last did something that may leave the end
+  const touchYRef = useRef(0);
   const [isFollowing, setIsFollowing] = useState(true);
   const firstId = messages[0]?.id;
   const questionId = lastQuestionId(messages);
@@ -63,15 +96,16 @@ function useFollowEnd(messages: Message[], status: ChatStatus) {
   // Another conversation, or the user's own new message.
   useLayoutEffect(scrollToEnd, [firstId, questionId]);
 
+  const isPaused = () => performance.now() - pausedAtRef.current < SCROLL_GESTURE_MS;
+
   useLayoutEffect(() => {
-    const isScrolling = performance.now() - gestureAtRef.current < SCROLL_GESTURE_MS;
-    if (followingRef.current && !isScrolling) scrollToEnd();
+    if (followingRef.current && !isPaused()) scrollToEnd();
   }, [messages, status]);
 
+  // The composer or the window changed height, or the content did without new text.
   useEffect(() => {
-    const observer = new ResizeObserver((entries) => {
-      // The composer or the window changed height, not the text.
-      if (followingRef.current && entries.some((entry) => entry.target === scrollerRef.current)) scrollToEnd();
+    const observer = new ResizeObserver(() => {
+      if (followingRef.current && !isPaused()) scrollToEnd();
       else measure();
     });
     observer.observe(scrollerRef.current!);
@@ -79,11 +113,31 @@ function useFollowEnd(messages: Message[], status: ChatStatus) {
     return () => observer.disconnect();
   }, []);
 
-  function noteGesture() {
-    gestureAtRef.current = performance.now();
+  function pause() {
+    pausedAtRef.current = performance.now();
   }
 
-  return { scrollerRef, contentRef, isFollowing, measure, noteGesture, scrollToEnd };
+  const handlers = {
+    onScroll: measure,
+    onClick: pause, // passages open below what was clicked
+    onWheel: (event: WheelEvent) => {
+      if (event.deltaY < 0) pause();
+    },
+    onKeyDown: (event: KeyboardEvent) => {
+      const { key, shiftKey } = event;
+      if (["ArrowUp", "PageUp", "Home"].includes(key) || (key === " " && shiftKey)) pause();
+    },
+    onTouchStart: (event: TouchEvent) => {
+      touchYRef.current = event.touches[0].clientY;
+    },
+    onTouchMove: (event: TouchEvent) => {
+      const { clientY } = event.touches[0];
+      if (clientY > touchYRef.current) pause(); // the finger pulls earlier text down
+      touchYRef.current = clientY;
+    },
+  };
+
+  return { scrollerRef, contentRef, isFollowing, handlers, scrollToEnd };
 }
 
 function EmptyThread({ documentName }: { documentName?: string }) {
@@ -133,11 +187,9 @@ type ChatThreadProps = {
 
 export function ChatThread({ messages, status, documentName, onRetry }: ChatThreadProps) {
   const announcement = useAnnouncement(messages, status);
-  const { scrollerRef, contentRef, isFollowing, measure, noteGesture, scrollToEnd } = useFollowEnd(
-    messages,
-    status,
-  );
-  const lastMessage = messages.at(-1);
+  const shown = usePacedMessages(messages, status);
+  const { scrollerRef, contentRef, isFollowing, handlers, scrollToEnd } = useFollowEnd(shown, status);
+  const lastMessage = shown.at(-1);
 
   // Retry and "Jump to latest" disappear when pressed, which would lose the keyboard's place.
   const takeFocus = useCallback(() => scrollerRef.current?.focus({ preventScroll: true }), []);
@@ -157,18 +209,15 @@ export function ChatThread({ messages, status, documentName, onRetry }: ChatThre
     <div className="relative flex-1 min-h-0">
       <div
         ref={scrollerRef}
-        onScroll={measure}
-        onWheel={noteGesture}
-        onTouchMove={noteGesture}
-        onKeyDown={noteGesture}
+        {...handlers}
         role="region"
         aria-label="Conversation"
         tabIndex={0}
         className="h-full overflow-y-auto px-4 py-4 sm:px-6 sm:py-6 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500"
       >
         <div ref={contentRef} className="max-w-3xl mx-auto flex flex-col gap-4">
-          {messages.length === 0 && status !== "loading" && <EmptyThread documentName={documentName} />}
-          {messages.map((message) => {
+          {shown.length === 0 && status !== "loading" && <EmptyThread documentName={documentName} />}
+          {shown.map((message) => {
             const isLast = message === lastMessage;
             return (
               <MessageBubble

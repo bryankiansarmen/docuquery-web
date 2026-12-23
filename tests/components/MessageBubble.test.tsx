@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { MessageBubble } from "../../app/components/MessageBubble";
 import type { Message } from "../../app/hooks/useChat";
+import { silenceNestingErrors } from "../silenceNestingErrors";
 
 const answer = (content: string, rest: Partial<Message> = {}): Message => ({
   id: "a1",
@@ -67,6 +68,59 @@ describe("MessageBubble", () => {
 
     expect(screen.getByText("Chart: x")).toBeInTheDocument();
     expect(container.innerHTML).not.toContain("example.com");
+  });
+
+  it.each(["[](https://e.com)", "[![](https://example.com/a.png)](https://e.com)", "[ ![ ](x) ](https://e.com)"])(
+    "names the link %s by its address",
+    (markdown) => {
+      render(<MessageBubble message={answer(markdown)} />);
+
+      expect(screen.getByRole("link")).toHaveAccessibleName(/https:\/\/e\.com/);
+    },
+  );
+
+  it("shows footnotes without dead links or repeated ids", () => {
+    const noted = "Leave[^1] and more[^1]\n\n[^1]: See page 3";
+    const { container } = render(
+      <>
+        <MessageBubble message={answer(noted)} />
+        <MessageBubble message={answer(noted, { id: "a2" })} />
+      </>,
+    );
+
+    expect(screen.getAllByText("See page 3")).toHaveLength(2);
+    expect(container).not.toHaveTextContent("↩");
+    expect(container.querySelector("[id], [aria-describedby], a")).toBeNull();
+  });
+
+  it.each([
+    // These parse, but a browser tab crashes when it lays out enough of them.
+    ["a few lists", "- ".repeat(200) + "a"],
+    ["lists", "- ".repeat(1000) + "a"],
+    ["quotes", ">".repeat(3000) + "a"],
+  ])("shows the text of %s nested too deeply to format", (_, content) => {
+    silenceNestingErrors();
+    render(<MessageBubble message={answer(content)} />);
+
+    expect(screen.getByText(content)).toHaveClass("whitespace-pre-wrap");
+  });
+
+  it("formats a growing answer again once it can be parsed", () => {
+    silenceNestingErrors();
+    const { rerender } = render(<MessageBubble message={answer(">".repeat(3000) + "a")} isStreaming />);
+
+    rerender(<MessageBubble message={answer("**15 days**")} isStreaming />);
+
+    expect(screen.getByText("15 days").tagName).toBe("STRONG");
+  });
+
+  it("does not format an answer that would take too long to parse", () => {
+    const { rerender } = render(<MessageBubble message={answer("**a** ".padEnd(10_000, "b"))} />);
+    expect(screen.getByText("a").tagName).toBe("STRONG");
+
+    const long = "**a** ".padEnd(10_001, "b");
+    rerender(<MessageBubble message={answer(long)} />);
+    expect(screen.getByText(long)).toHaveClass("whitespace-pre-wrap");
   });
 
   it("lists passages with page numbers", async () => {

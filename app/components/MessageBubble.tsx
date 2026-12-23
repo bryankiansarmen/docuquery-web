@@ -1,28 +1,57 @@
-import { memo, useEffect, useRef, useState } from "react";
-import Markdown, { type Components } from "react-markdown";
+import { Component, memo, useEffect, useRef, useState, type ReactNode } from "react";
+import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Message } from "../hooks/useChat";
 import type { Source } from "../lib/api";
 import { CopyIcon } from "./icons";
 
 const COPY_FEEDBACK_MS = 2000;
+// Hostile Markdown of this length takes over a second to parse, growing with its square.
+const MAX_FORMATTED_LENGTH = 10_000;
+// Far more than a real answer has, and far less than what crashes the browser tab.
+const MAX_NESTING = 100;
 
 // Answers are written from untrusted documents. A URL that is not allowed
 // becomes empty, and its link plain text.
 const allowedUrl = (url: string) => (/^(https?|mailto):/i.test(url) ? url : "");
 
+
+type HtmlNode = NonNullable<ExtraProps["node"]>;
+type HtmlChild = HtmlNode["children"][number];
+
+/** Whether a link has something to click on. Images count by their alt text. */
+function hasText(node: HtmlNode | HtmlChild): boolean {
+  if (node.type === "text") return node.value.trim() !== "";
+  if (node.type !== "element") return false;
+  return node.tagName === "img" ? String(node.properties.alt ?? "").trim() !== "" : node.children.some(hasText);
+}
+
+/** Refuse what is nested too deeply to be laid out. Goes level by level, as recursion would run out of stack. */
+function limitNesting() {
+  return (root: { children: HtmlChild[] }) => {
+    let level = root.children;
+    for (let depth = 1; level.length > 0; depth++) {
+      if (depth > MAX_NESTING) throw new RangeError("Nested too deeply to format");
+      level = level.flatMap((node) => (node.type === "element" ? node.children : []));
+    }
+  };
+}
+
 const remarkPlugins = [remarkGfm];
+const rehypePlugins = [limitNesting];
 
 // Scrollable parts take focus so that the keyboard can scroll them.
 const components: Components = {
-  a: ({ href, children }) =>
-    href ? (
+  a: ({ node, href, children }) => {
+    // The way back from a footnote is an in-page link, which is not allowed.
+    if (node?.properties.dataFootnoteBackref !== undefined) return null;
+    if (!href) return <>{children}</>;
+    return (
       <a href={href} target="_blank" rel="noopener noreferrer">
-        {children}
+        {node && hasText(node) ? children : href}
       </a>
-    ) : (
-      <>{children}</>
-    ),
+    );
+  },
   // Loading an image would tell its server that the answer was read.
   img: ({ alt }) => <>{alt}</>,
   table: ({ children }) => (
@@ -35,13 +64,53 @@ const components: Components = {
       {children}
     </pre>
   ),
-  // The page has its own h1.
+  // Footnotes and their heading have ids, which would repeat in the next answer.
+  li: ({ node, id, ...props }) => <li {...props} />,
+  h2: ({ node, id, ...props }) => <h3 {...props} />,
+  // The page has its own h1, so every heading moves down a level.
   h1: "h2",
-  h2: "h3",
   h3: "h4",
   h4: "h5",
   h5: "h6",
 };
+
+type FormattedAnswerProps = { content: string };
+type FormattedAnswerState = { content: string; hasFailed: boolean };
+
+/**
+ * An answer's Markdown, or its plain text if that cannot be formatted, which
+ * deep nesting causes. Tries again when the text changes.
+ */
+class FormattedAnswer extends Component<FormattedAnswerProps, FormattedAnswerState> {
+  state: FormattedAnswerState = { content: this.props.content, hasFailed: false };
+
+  static getDerivedStateFromError() {
+    return { hasFailed: true };
+  }
+
+  static getDerivedStateFromProps({ content }: FormattedAnswerProps, state: FormattedAnswerState) {
+    return content === state.content ? null : { content, hasFailed: false };
+  }
+
+  render(): ReactNode {
+    const { content } = this.props;
+    if (this.state.hasFailed || content.length > MAX_FORMATTED_LENGTH) {
+      return <div className="whitespace-pre-wrap wrap-anywhere">{content}</div>;
+    }
+    return (
+      <div className="answer">
+        <Markdown
+          remarkPlugins={remarkPlugins}
+          rehypePlugins={rehypePlugins}
+          components={components}
+          urlTransform={allowedUrl}
+        >
+          {content}
+        </Markdown>
+      </div>
+    );
+  }
+}
 
 function CopyButton({ text }: { text: string }) {
   const [feedback, setFeedback] = useState("");
@@ -125,13 +194,7 @@ export const MessageBubble = memo(function MessageBubble({ message, isStreaming 
           : "bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100 shadow-sm"
       }`}
     >
-      {content && (
-        <div className="answer">
-          <Markdown remarkPlugins={remarkPlugins} components={components} urlTransform={allowedUrl}>
-            {content}
-          </Markdown>
-        </div>
-      )}
+      {content && <FormattedAnswer content={content} />}
       {sources && sources.length > 0 && <Passages sources={sources} />}
       {state && (
         <div className={`flex items-center gap-3 text-xs ${content ? "mt-2" : ""}`}>

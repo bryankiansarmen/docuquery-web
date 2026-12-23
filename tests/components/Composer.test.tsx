@@ -1,6 +1,6 @@
 import { createEvent, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { Composer } from "../../app/components/Composer";
 
 const onSend = vi.fn();
@@ -39,14 +39,30 @@ describe("Composer", () => {
     await userEvent.type(box(), "  {Enter}");
 
     expect(onSend).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send" })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("returns to the box after a mouse click on Send, if the user was there", async () => {
+    const user = userEvent.setup();
+    render(composer());
+    const send = screen.getByRole("button", { name: "Send" });
+    await user.type(box(), "Why?");
+    await user.click(send);
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("Why?");
+    expect(box()).toHaveFocus();
+
+    fireEvent.change(box(), { target: { value: "And?" } });
+    await user.tab();
+    await user.click(send);
+    expect(box()).not.toHaveFocus();
   });
 
   it("does not take focus when Send is tapped", async () => {
+    const user = userEvent.setup();
     render(composer());
-    await userEvent.type(box(), "Why?");
+    await user.type(box(), "Why?");
 
-    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    await user.pointer({ keys: "[TouchA]", target: screen.getByRole("button", { name: "Send" }) });
 
     expect(onSend).toHaveBeenCalledExactlyOnceWith("Why?");
     expect(box()).not.toHaveFocus();
@@ -75,6 +91,48 @@ describe("Composer", () => {
     fireEvent(stop, click);
 
     expect(click.defaultPrevented).toBe(true);
+  });
+
+  it("keeps keyboard focus on a usable button after Stop", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(composer({ busy: true }));
+    onStop.mockImplementation(() => rerender(composer()));
+    screen.getByRole("button", { name: "Stop" }).focus();
+
+    await user.keyboard("{Enter}");
+
+    const send = screen.getByRole("button", { name: "Send" });
+    expect(send).toHaveFocus();
+    expect(send).toBeEnabled();
+    await user.keyboard("{Enter}");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it("obeys impatient clicks on Stop", async () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
+    onTestFinished(() => void vi.useRealTimers());
+    const { rerender } = render(composer());
+    fireEvent.change(box(), { target: { value: "Why?" } });
+    onSend.mockImplementation(() => rerender(composer({ busy: true })));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }), { detail: 1 });
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }), { detail: 2 });
+    expect(onStop).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(600);
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }), { detail: 3 });
+
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("does not send the draft with a double click on Stop", async () => {
+    const { rerender } = render(composer({ busy: true }));
+    await userEvent.type(box(), "Next");
+    onStop.mockImplementation(() => rerender(composer()));
+
+    await userEvent.dblClick(screen.getByRole("button", { name: "Stop" }));
+
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   it("takes a double click as one", async () => {
@@ -108,6 +166,6 @@ describe("Composer", () => {
 
     expect(screen.getByRole("textbox")).toBeDisabled();
     expect(screen.getByRole("textbox")).toHaveAttribute("placeholder", "Select a document to start");
-    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send" })).toHaveAttribute("aria-disabled", "true");
   });
 });

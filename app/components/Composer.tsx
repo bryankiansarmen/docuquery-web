@@ -1,7 +1,8 @@
-import { useId, useState, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 
 const MAX_LENGTH = 4000;
 const COUNTER_FROM = 3600;
+const DOUBLE_CLICK_MS = 500;
 
 const formatCount = (count: number) => count.toLocaleString("en");
 
@@ -23,6 +24,9 @@ type ComposerProps = {
 
 export function Composer({ disabled, busy, documentName, onSend, onStop }: ComposerProps) {
   const [draft, setDraft] = useState("");
+  const boxRef = useRef<HTMLTextAreaElement>(null);
+  const cameFromBoxRef = useRef(false); // the mouse went down while the user was in the box
+  const buttonChangedAtRef = useRef(-Infinity); // when a press last turned Send into Stop or back
   const counterId = useId();
   const canSend = !disabled && !busy && draft.trim() !== "";
   const showCounter = draft.length >= COUNTER_FROM;
@@ -31,6 +35,20 @@ export function Composer({ disabled, busy, documentName, onSend, onStop }: Compo
     if (!canSend) return;
     onSend(draft);
     setDraft("");
+    buttonChangedAtRef.current = performance.now();
+  }
+
+  function handleButtonClick(event: MouseEvent) {
+    // The second click of a double click was meant for what the button was before.
+    const isRepeat = event.detail > 1 && performance.now() - buttonChangedAtRef.current < DOUBLE_CLICK_MS;
+    // Submitting is up to the browser, which acts once Stop has become Send again.
+    if (busy || isRepeat) event.preventDefault();
+    if (busy && !isRepeat) {
+      buttonChangedAtRef.current = performance.now();
+      onStop();
+    } else if (event.detail > 0 && cameFromBoxRef.current) {
+      boxRef.current?.focus();
+    }
   }
 
   return (
@@ -49,6 +67,7 @@ export function Composer({ disabled, busy, documentName, onSend, onStop }: Compo
           className="grid flex-1 min-w-0 after:content-[attr(data-draft)_'_'] after:invisible after:overflow-hidden after:whitespace-pre-wrap after:wrap-break-word after:max-h-[calc(8.75rem+2px)] after:col-start-1 after:row-start-1 after:border after:px-4 after:py-2.5 after:text-sm"
         >
           <textarea
+            ref={boxRef}
             rows={1}
             value={draft}
             maxLength={MAX_LENGTH}
@@ -66,18 +85,16 @@ export function Composer({ disabled, busy, documentName, onSend, onStop }: Compo
             className="col-start-1 row-start-1 rounded-xl border px-4 py-2.5 text-sm resize-none border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
           />
         </div>
-        {/* One button, so that it keeps the focus when it changes. */}
+        {/* One button, never disabled, so that it keeps the focus when it changes. */}
         <button
           type="submit"
-          disabled={!busy && !canSend}
-          onClick={(event) => {
-            // The second click of a double click was meant for what the button was before.
-            const isRepeat = event.detail > 1;
-            // Submitting is up to the browser, which acts once Stop has become Send again.
-            if (busy || isRepeat) event.preventDefault();
-            if (busy && !isRepeat) onStop();
+          aria-disabled={!busy && !canSend}
+          onPointerDown={(event) => {
+            // Not for touch, where focus would bring the keyboard back.
+            cameFromBoxRef.current = event.pointerType === "mouse" && document.activeElement === boxRef.current;
           }}
-          className="px-4 py-2.5 rounded-xl border border-transparent bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          onClick={handleButtonClick}
+          className="px-4 py-2.5 rounded-xl border border-transparent bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
         >
           {busy ? "Stop" : "Send"}
         </button>

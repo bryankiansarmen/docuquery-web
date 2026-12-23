@@ -11,6 +11,7 @@ import {
   uploadDocument,
 } from "../../app/lib/api";
 import Home from "../../app/routes/home";
+import { silenceNestingErrors } from "../silenceNestingErrors";
 
 vi.mock("../../app/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../app/lib/api")>()),
@@ -159,6 +160,25 @@ describe("Home", () => {
     expect(screen.getByText("a.pdf is ready")).toBeInTheDocument();
     expect(localStorage.getItem("docuquery.documentId")).toBe("ancient");
   });
+
+  it.each(["- ".repeat(1000) + "a", ">".repeat(3000) + "a"])(
+    "restores a conversation with an answer nested too deeply to format",
+    async (content) => {
+      silenceNestingErrors();
+      localStorage.setItem("docuquery.documentId", "old");
+      localStorage.setItem("docuquery.sessionId", "s1");
+      vi.mocked(getSessionMessages).mockResolvedValue([
+        { role: "assistant", content: "An **earlier** answer" },
+        { role: "assistant", content },
+      ]);
+
+      await renderHome();
+
+      expect(screen.getByText(content)).toBeInTheDocument();
+      expect(screen.getByText("earlier").tagName).toBe("STRONG");
+      expect(screen.getByRole("textbox")).toBeEnabled();
+    },
+  );
 
   it("restores the saved conversation in StrictMode", async () => {
     localStorage.setItem("docuquery.documentId", "old");
