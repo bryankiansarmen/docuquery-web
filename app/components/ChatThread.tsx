@@ -105,6 +105,8 @@ function useFollowEnd(messages: Message[], status: ChatStatus) {
   // The composer or the window changed height, or the content did without new text.
   useEffect(() => {
     const observer = new ResizeObserver(() => {
+      // A crash of the page removes the thread before this is disconnected.
+      if (!scrollerRef.current) return;
       if (followingRef.current && !isPaused()) scrollToEnd();
       else measure();
     });
@@ -142,7 +144,7 @@ function useFollowEnd(messages: Message[], status: ChatStatus) {
 
 function EmptyThread({ documentName }: { documentName?: string }) {
   return (
-    <div className="text-center text-gray-400 dark:text-gray-600 mt-24">
+    <div className="text-center text-gray-500 dark:text-gray-400 mt-24">
       <div className="mx-auto w-14 h-14 rounded-2xl bg-blue-50 dark:bg-blue-950/50 flex items-center justify-center mb-4">
         <ChatIcon className="size-7 text-blue-500 dark:text-blue-400" />
       </div>
@@ -151,7 +153,7 @@ function EmptyThread({ documentName }: { documentName?: string }) {
       </p>
       <p className="text-sm mt-1.5">
         {documentName
-          ? "Type a question below answers are grounded in the document's content."
+          ? "Ask anything about this document. Answers come from its text."
           : "Upload a PDF and select it to begin a conversation."}
       </p>
     </div>
@@ -166,7 +168,7 @@ function BusyIndicator({ label }: { label: string }) {
           {[0, 1, 2].map((i) => (
             <span
               key={i}
-              className="size-2 rounded-full bg-blue-400 animate-bounce motion-reduce:animate-none"
+              className="size-2 rounded-full bg-blue-400 animate-bounce"
               style={{ animationDelay: `${i * 0.15}s` }}
             />
           ))}
@@ -236,7 +238,7 @@ export function ChatThread({ messages, status, documentName, onRetry }: ChatThre
         <button
           type="button"
           onClick={jumpToEnd}
-          className="absolute bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-full border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-md hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 max-md:min-h-10 rounded-full border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-md hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
         >
           <ArrowDownIcon className="size-3.5" />
           Jump to latest

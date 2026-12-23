@@ -85,7 +85,7 @@ export function Composer({ disabled, busy, documentName, onSend, onStop }: Compo
               event.preventDefault();
               submit();
             }}
-            className="col-start-1 row-start-1 rounded-xl border px-4 py-2.5 text-sm resize-none border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
+            className="col-start-1 row-start-1 rounded-xl border px-4 py-2.5 text-sm resize-none border-gray-500 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder:text-gray-500 dark:placeholder:text-gray-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
           />
         </div>
         {/* One button, never disabled, so that it keeps the focus when it changes. */}

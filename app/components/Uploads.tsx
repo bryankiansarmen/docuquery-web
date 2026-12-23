@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { UploadTask } from "../hooks/useUploads";
+import type { UploadState, UploadTask } from "../hooks/useUploads";
 import { TOAST_MS } from "../hooks/useToast";
-import type { UploadStatus } from "../lib/api";
 import { CloseIcon, DocIcon } from "./icons";
 import { StatusDot } from "./StatusDot";
 import { Banner } from "./Toast";
 
-const STATUS_LABELS: Record<UploadStatus, string> = {
+const STATUS_LABELS: Record<UploadState, string> = {
+  waiting: "Waiting",
+  uploading: "Uploading",
   pending: "Queued",
   processing: "Processing",
   completed: "Ready",
@@ -14,7 +15,8 @@ const STATUS_LABELS: Record<UploadStatus, string> = {
 };
 
 export function UploadRow({ task, onDismiss }: { task: UploadTask; onDismiss: () => void }) {
-  const inProgress = task.status === "pending" || task.status === "processing";
+  const isWorking = task.status === "uploading" || task.status === "processing";
+  const inProgress = isWorking || task.status === "pending";
   return (
     <li className="flex items-start gap-2.5 px-2.5 py-2 rounded-lg bg-gray-50 dark:bg-gray-800/60">
       <DocIcon className="size-4 shrink-0 mt-0.5 text-gray-400" />
@@ -29,7 +31,7 @@ export function UploadRow({ task, onDismiss }: { task: UploadTask; onDismiss: ()
           <p className="min-w-0 wrap-anywhere">
             <span>
               {STATUS_LABELS[task.status]}
-              {inProgress && "…"}
+              {isWorking && "…"}
             </span>
             {task.message && (
               <>
@@ -39,8 +41,9 @@ export function UploadRow({ task, onDismiss }: { task: UploadTask; onDismiss: ()
             )}
           </p>
         </div>
+        {/* Without its movement the bar would look like a share of the work done. */}
         {inProgress && (
-          <div className="mt-1.5 h-1 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden">
+          <div className="mt-1.5 h-1 rounded-full bg-gray-200 dark:bg-gray-700 overflow-hidden motion-reduce:hidden">
             <div className="h-full w-1/3 rounded-full bg-blue-500 animate-[indeterminate_1.2s_ease-in-out_infinite]" />
           </div>
         )}
@@ -50,7 +53,7 @@ export function UploadRow({ task, onDismiss }: { task: UploadTask; onDismiss: ()
           type="button"
           onClick={onDismiss}
           aria-label={`Dismiss ${task.fileName}`}
-          className="inline-flex size-7 -mr-1 -mt-1 shrink-0 items-center justify-center rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+          className="inline-flex size-7 -mr-1 -mt-1 max-md:size-10 max-md:-mr-2 max-md:-mt-2 shrink-0 items-center justify-center rounded-md text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
         >
           <CloseIcon className="size-4" />
         </button>
@@ -137,7 +140,7 @@ export function UploadNews({ uploads }: { uploads: UploadTask[] }) {
       ...finished.map((task) => `${task.fileName} is ready`),
       ...changed
         .filter((task) => task.status !== "failed")
-        .map((task) => `${task.fileName}: ${STATUS_LABELS[task.status]}${task.message ? `. ${task.message}` : ""}`),
+        .map((task) => `${task.fileName}: ${STATUS_LABELS[task.status]}`),
     ]);
   }, [uploads, addFailures, addProgress]);
 

@@ -128,7 +128,7 @@ function CopyButton({ text }: { text: string }) {
       <button
         type="button"
         onClick={copy}
-        className="-ml-1.5 inline-flex items-center gap-1.5 px-1.5 py-1 rounded-md font-medium hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+        className="-ml-1.5 inline-flex items-center gap-1.5 px-1.5 py-1 max-md:min-h-10 max-md:min-w-10 rounded-md font-medium hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-700 dark:hover:text-gray-200 transition-colors"
       >
         <CopyIcon className="size-3.5" />
         Copy
@@ -142,7 +142,7 @@ function CopyButton({ text }: { text: string }) {
 function Passages({ sources }: { sources: Source[] }) {
   return (
     <details className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-      <summary className="w-fit cursor-pointer py-1 font-medium">Passages used ({sources.length})</summary>
+      <summary className="w-fit cursor-pointer py-1 max-md:py-3 font-medium">Passages used ({sources.length})</summary>
       <ul className="mt-1 space-y-2">
         {sources.map((source, index) => (
           <li key={index} className="border-l-2 border-gray-200 dark:border-gray-600 pl-3">
@@ -191,11 +191,11 @@ export const MessageBubble = memo(function MessageBubble({ message, isStreaming 
       {sources && sources.length > 0 && <Passages sources={sources} />}
       {state && (
         <div className={`flex items-center gap-3 text-xs ${content ? "mt-2" : ""}`}>
-          <span className={state === "failed" ? "text-red-700 dark:text-red-300" : "opacity-70"}>
+          <span className={state === "failed" ? "text-red-700 dark:text-red-300" : "text-gray-500 dark:text-gray-400"}>
             {state === "failed" ? error : "Stopped"}
           </span>
           {onRetry && (
-            <button type="button" onClick={onRetry} className="font-medium underline">
+            <button type="button" onClick={onRetry} className="font-medium underline max-md:min-h-10 max-md:min-w-10">
               Retry
             </button>
           )}

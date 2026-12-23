@@ -208,7 +208,7 @@ describe("Home", () => {
     expect(screen.getByText("An earlier answer")).toBeInTheDocument();
   });
 
-  it("does not claim an ongoing session when its messages could not be loaded", async () => {
+  it("says why the saved conversation could not be loaded", async () => {
     localStorage.setItem("docuquery.documentId", "old");
     localStorage.setItem("docuquery.sessionId", "s1");
     vi.mocked(getSessionMessages).mockRejectedValue(new ApiError("Storage is down", 503));
@@ -216,7 +216,14 @@ describe("Home", () => {
     await renderHome();
 
     expect(screen.getByText("Storage is down")).toBeInTheDocument();
-    expect(screen.queryByText(/ongoing session/)).not.toBeInTheDocument();
+  });
+
+  it("has one New chat button", async () => {
+    localStorage.setItem("docuquery.documentId", "old");
+
+    await renderHome();
+
+    expect(screen.getAllByRole("button", { name: "New chat" })).toHaveLength(1);
   });
 
   it("streams an answer that can be stopped and retried", async () => {

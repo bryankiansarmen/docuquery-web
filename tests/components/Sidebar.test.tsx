@@ -55,7 +55,7 @@ beforeEach(() => {
 
 describe("drawer", () => {
   const sidebar = () => document.getElementById(toggle().getAttribute("aria-controls")!)!;
-  const toggle = () => screen.getByRole("button", { name: "Toggle documents and sessions", hidden: true });
+  const toggle = () => screen.getByRole("button", { name: "Toggle documents and conversations", hidden: true });
   const conversation = () => screen.getByRole("region", { name: "Conversation", hidden: true });
   const backdrop = () => document.querySelector("[data-backdrop]");
 
@@ -152,6 +152,14 @@ describe("drawer", () => {
     resize("desktop");
 
     expect(button(/^b\.pdf/)).toHaveFocus();
+  });
+
+  it("calls itself documents and conversations", async () => {
+    const { user } = await renderHome();
+    await user.click(toggle());
+
+    const drawer = screen.getByRole("dialog", { name: "Documents and conversations" });
+    expect(within(drawer).getByText("Documents & conversations")).toBeInTheDocument();
   });
 
   it("closes when a document or a session is selected, even the open one", async () => {
@@ -463,17 +471,39 @@ describe("DocumentList", () => {
   });
 
   it("shows each upload with its status and message, and dismisses only failed ones", async () => {
-    const working: UploadTask = { id: "u2", fileName: "big.pdf", status: "processing", message: "Reading pages" };
+    const working: UploadTask = { id: "u2", fileName: "big.pdf", status: "processing" };
     const { user, props } = setup({ uploads: [failed, working] });
 
     const [failedRow, workingRow] = within(screen.getByRole("list", { name: "Uploads" })).getAllByRole("listitem");
     expect(failedRow).toHaveTextContent(/bad\.pdf.*Failed.*No text found/);
-    expect(workingRow).toHaveTextContent(/big\.pdf.*Processing….*Reading pages/);
+    expect(workingRow.textContent).toBe("big.pdfProcessing…");
     expect(within(workingRow).queryByRole("button")).not.toBeInTheDocument();
 
     await user.click(button("Dismiss bad.pdf"));
     expect(props.onDismissUpload).toHaveBeenCalledExactlyOnceWith("u1");
     expect(button("Upload")).toHaveFocus(); // the row, and the button in it, go away
+  });
+
+  it.each([
+    ["waiting", "Waiting"],
+    ["uploading", "Uploading…"],
+    ["pending", "Queued"],
+    ["processing", "Processing…"],
+  ] as const)("says in words that an upload is %s", (status, words) => {
+    setup({ uploads: [{ id: "u1", fileName: "big.pdf", status }] });
+
+    expect(within(screen.getByRole("list", { name: "Uploads" })).getByRole("listitem").textContent).toBe(
+      `big.pdf${words}`,
+    );
+  });
+
+  it.each([
+    [1, "1 page"],
+    [2, "2 pages"],
+  ])("describes a document of %i page(s) without counting chunks", (page_count, words) => {
+    setup({ documents: [{ ...doc("a"), page_count, chunk_count: 1 }], total: 1 });
+
+    expect(button(/^a\.pdf/).textContent).toBe(`a.pdf${words}`);
   });
 
   it("accepts several files, and the same file twice", async () => {
@@ -542,22 +572,22 @@ describe("Home", () => {
       ["a rejected file", "notes.txt", "notes.txt failed. Only PDF files are supported"],
       ["failed processing", "bad.pdf", "bad.pdf failed. No text found"],
     ])("shows %s while the drawer is closed, and marks the toggle until it is dismissed", async (_, name, text) => {
-      expect(toggleName()).toBe("Toggle documents and sessions");
+      expect(toggleName()).toBe("Toggle documents and conversations");
       await drop(pdf(name));
       await advance(1500);
 
       expect(banner(text)).toBeInTheDocument();
       expect(banner(text)!.closest("[inert], .sr-only")).toBeNull();
-      expect(toggleName()).toBe("Toggle documents and sessions, 1 failed upload");
+      expect(toggleName()).toBe("Toggle documents and conversations, 1 failed upload");
       expect(document.querySelector("[aria-controls]")).toHaveTextContent("1");
 
       await advance(4000);
       expect(banner(text)).not.toBeInTheDocument();
-      expect(toggleName()).toBe("Toggle documents and sessions, 1 failed upload");
+      expect(toggleName()).toBe("Toggle documents and conversations, 1 failed upload");
 
       fireEvent.click(document.querySelector("[aria-controls]")!);
       fireEvent.click(button(`Dismiss ${name}`));
-      expect(toggleName()).toBe("Toggle documents and sessions");
+      expect(toggleName()).toBe("Toggle documents and conversations");
       expect(document.querySelector("[aria-controls]")).toHaveTextContent("");
     });
 
@@ -569,7 +599,7 @@ describe("Home", () => {
       expect(banner("3 uploads failed: bad.pdf, 1.txt, 2.txt")).toBeInTheDocument();
       await drop(new File([], "4.txt"));
       expect(banner("4 uploads failed: 4.txt, bad.pdf, 1.txt and 1 more")).toBeInTheDocument();
-      expect(toggleName()).toBe("Toggle documents and sessions, 4 failed uploads");
+      expect(toggleName()).toBe("Toggle documents and conversations, 4 failed uploads");
     });
 
     it("keeps a failure on screen when another upload goes on or finishes", async () => {
@@ -582,12 +612,25 @@ describe("Home", () => {
     });
 
     it("announces each change once, without replacing an earlier one", async () => {
-      await drop(pdf("slow.pdf"));
-      const queued = within(log()).getByText("slow.pdf: Queued. Uploading…");
-      await advance(1500);
+      let accept!: () => void;
+      vi.mocked(uploadDocument).mockReturnValueOnce(
+        new Promise((resolve) => {
+          const reply = { job_id: "slow.pdf", status: "pending", document_id: "slow" } as const;
+          accept = () => resolve({ ...reply, message: "Document accepted for processing" });
+        }),
+      );
+      const announced = recordAnnouncements();
 
-      expect(queued).toBeInTheDocument();
-      expect(within(log()).getByText("slow.pdf: Processing")).toBeInTheDocument();
+      await drop(pdf("slow.pdf"));
+      expect(announced()).toEqual(["slow.pdf: Uploading"]);
+      const first = within(log()).getByText("slow.pdf: Uploading");
+
+      await act(async () => accept());
+      expect(announced()).toEqual(["slow.pdf: Queued"]);
+      await advance(1500);
+      expect(announced()).toEqual(["slow.pdf: Processing"]);
+
+      expect(first).toBeInTheDocument();
       expect(log().closest("[inert]")).toBeNull();
 
       await drop(new File([], "notes.txt"));
@@ -672,18 +715,29 @@ describe("SessionList", () => {
   ];
 
   it("appears only when a document is open", () => {
-    const props = { sessions: [], activeId: "", onOpen: vi.fn(), onNew: vi.fn() };
+    const props = { sessions: [], activeId: "", onOpen: vi.fn() };
     const { rerender, container } = render(<SessionList {...props} hasDocument={false} />);
     expect(container).toBeEmptyDOMElement();
 
     rerender(<SessionList {...props} hasDocument />);
-    expect(screen.getByRole("heading", { name: "Sessions" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Conversations" })).toBeInTheDocument();
+    expect(screen.getByText("No conversations yet. Ask a question to start one.")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument(); // New chat is in the header
+  });
+
+  it("counts messages, and names a conversation that has no title", () => {
+    const untitled = [{ session_id: "s3", title: "", message_count: 1 }, sessions[0]];
+    render(<SessionList sessions={untitled} activeId="" hasDocument onOpen={vi.fn()} />);
+
+    const [first, second] = within(screen.getByRole("list", { name: "Conversations" })).getAllByRole("button");
+    expect(first.textContent).toBe("Untitled conversation1 message");
+    expect(second).toHaveTextContent(/2 messages$/);
   });
 
   it("marks the open session, shows titles as plain text and opens another", async () => {
     const onOpen = vi.fn();
     const user = userEvent.setup();
-    render(<SessionList sessions={sessions} activeId="s1" hasDocument onOpen={onOpen} onNew={vi.fn()} />);
+    render(<SessionList sessions={sessions} activeId="s1" hasDocument onOpen={onOpen} />);
 
     expect(screen.getByText("<b>First</b> **question**").closest("button")).toHaveAttribute("aria-current", "true");
     expect(button(/^Second/)).not.toHaveAttribute("aria-current");

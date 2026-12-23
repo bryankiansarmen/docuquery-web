@@ -42,6 +42,7 @@ describe("ChatThread", () => {
   it("invites a question about the open document", () => {
     const { rerender } = render(thread([]));
     expect(screen.getByText("Ask about a.pdf")).toBeInTheDocument();
+    expect(screen.getByText("Ask anything about this document. Answers come from its text.")).toBeInTheDocument();
     expect(screen.queryByText(/Upload a PDF/)).not.toBeInTheDocument();
 
     rerender(<ChatThread messages={[]} status="idle" onRetry={onRetry} />);
@@ -198,6 +199,14 @@ describe("ChatThread", () => {
       vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation((value) => {
         top = Math.max(0, Math.min(value, contentHeight - threadHeight));
       });
+    });
+
+    it("ignores a resize reported after the thread has gone", () => {
+      const { unmount } = render(thread(opened));
+      unmount();
+
+      // A crash of the page removes the elements before the observer is disconnected.
+      expect(() => notifyResize(document.body)).not.toThrow();
     });
 
     it("opens a conversation at its end", () => {

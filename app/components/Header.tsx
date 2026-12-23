@@ -1,4 +1,5 @@
 import type { LibraryStatus } from "../hooks/useDocuments";
+import { plural } from "../lib/plural";
 import { DocIcon, MenuIcon, PlusIcon } from "./icons";
 import { SIDEBAR_ID } from "./Sidebar";
 import { StatusDot } from "./StatusDot";
@@ -16,7 +17,7 @@ type HeaderProps = {
 
 export function Header({ libraryStatus, drawerOpen, failedUploads, inert, onOpenDrawer, onNewChat }: HeaderProps) {
   const connected = libraryStatus === "ready";
-  const mark = failedUploads > 0 ? `, ${failedUploads} failed upload${failedUploads === 1 ? "" : "s"}` : "";
+  const mark = failedUploads > 0 ? `, ${plural(failedUploads, "failed upload")}` : "";
   return (
     <header
       inert={inert}
@@ -25,10 +26,10 @@ export function Header({ libraryStatus, drawerOpen, failedUploads, inert, onOpen
       <button
         type="button"
         onClick={onOpenDrawer}
-        aria-label={`Toggle documents and sessions${mark}`}
+        aria-label={`Toggle documents and conversations${mark}`}
         aria-expanded={drawerOpen}
         aria-controls={SIDEBAR_ID}
-        className="md:hidden relative inline-flex size-9 -ml-1.5 items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+        className="md:hidden relative inline-flex size-10 -ml-1.5 items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
       >
         <MenuIcon className="size-5" />
         {failedUploads > 0 && (
@@ -62,7 +63,7 @@ export function Header({ libraryStatus, drawerOpen, failedUploads, inert, onOpen
         <button
           type="button"
           onClick={onNewChat}
-          className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+          className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 max-md:min-h-10 rounded-lg border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
         >
           <PlusIcon className="size-3.5" />
           New chat

@@ -17,10 +17,10 @@ type BannerProps = {
   children: ReactNode;
 };
 
-/** A line above the page, and above the drawer too. */
+/** A line across the window. The page decides where it goes. */
 export function Banner({ type, announce, children }: BannerProps) {
   return (
-    <div role={announce ? "alert" : undefined} className="relative z-50 bg-white dark:bg-gray-950">
+    <div role={announce ? "alert" : undefined} className="bg-white dark:bg-gray-950">
       <p className={`px-4 py-2 text-sm border-b wrap-anywhere ${COLORS[type]}`}>{children}</p>
     </div>
   );

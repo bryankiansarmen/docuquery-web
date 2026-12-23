@@ -71,20 +71,20 @@ export function Sidebar({ open, onClose, children }: SidebarProps) {
         ref={sidebarRef}
         id={SIDEBAR_ID}
         role={isOpenDrawer ? "dialog" : undefined}
-        aria-label="Documents and sessions"
+        aria-label="Documents and conversations"
         inert={!open && !isDesktop}
         className={`fixed inset-y-0 left-0 z-40 w-[300px] max-w-[85vw] flex flex-col border-r border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shadow-xl md:shadow-none transition-transform duration-200 ease-out md:static md:shrink-0 md:translate-x-0 ${
           open ? "translate-x-0" : "-translate-x-full"
         }`}
       >
         <div className="md:hidden shrink-0 flex items-center justify-between px-4 h-14 border-b border-gray-200 dark:border-gray-800">
-          <span className="text-sm font-medium text-gray-700 dark:text-gray-200">Documents &amp; sessions</span>
+          <span className="text-sm font-medium text-gray-700 dark:text-gray-200">Documents &amp; conversations</span>
           <button
             ref={closeRef}
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="inline-flex size-8 items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+            className="inline-flex size-10 items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
           >
             <CloseIcon className="size-5" />
           </button>

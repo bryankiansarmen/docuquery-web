@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, getUploadStatus, uploadDocument, type UploadJob, type UploadStatus } from "../lib/api";
 
+/** Before the server has a file it is `waiting` its turn or `uploading`; after that the server says. */
+export type UploadState = "waiting" | "uploading" | UploadStatus;
+
 export type UploadTask = {
   id: string;
   fileName: string;
-  status: UploadStatus;
+  status: UploadState;
+  /** Why it failed. */
   message?: string;
 };
 
@@ -44,6 +48,7 @@ export function useUploads({ onReady }: { onReady: (documentId: string, fileName
   const [uploads, setUploads] = useState<UploadTask[]>([]);
   const onReadyRef = useRef(onReady);
   const queueRef = useRef<Promise<void>>(Promise.resolve());
+  const unsentRef = useRef(0); // files being sent or waiting their turn
   const dismissedRef = useRef(new Set<string>());
   const mountedRef = useRef(true);
 
@@ -98,12 +103,13 @@ export function useUploads({ onReady }: { onReady: (documentId: string, fileName
         if (job.status === "failed") {
           return fail(id, job.message || "Processing failed. Please try uploading the document again.");
         }
-        update(id, { status: job.status, message: job.message });
+        update(id, { status: job.status });
       }
     }
 
     async function send(id: string, file: File) {
       if (!isWanted(id)) return;
+      update(id, { status: "uploading" });
       let response;
       try {
         response = await uploadDocument(file);
@@ -115,7 +121,7 @@ export function useUploads({ onReady }: { onReady: (documentId: string, fileName
       }
       if (!isWanted(id)) return;
       if (response.status === "completed") return finish(id, response.document_id, file.name);
-      update(id, { status: response.status, message: response.message });
+      update(id, { status: response.status });
       void follow(id, file.name, response.job_id, response.document_id);
     }
 
@@ -124,17 +130,22 @@ export function useUploads({ onReady }: { onReady: (documentId: string, fileName
       const task: UploadTask = {
         id: `upload-${++lastId}`,
         fileName: file.name,
-        status: problem ? "failed" : "pending",
-        message: problem ?? "Uploading…",
+        status: problem ? "failed" : unsentRef.current++ === 0 ? "uploading" : "waiting",
+        message: problem,
       };
       return { file, task };
     });
     setUploads((prev) => [...added.map(({ task }) => task), ...prev]);
 
     for (const { file, task } of added) {
-      if (task.status !== "pending") continue;
+      if (task.status === "failed") continue;
       // The queue must never reject, or every later upload would be skipped.
-      queueRef.current = queueRef.current.then(() => send(task.id, file)).catch(() => fail(task.id, UPLOAD_FAILED));
+      queueRef.current = queueRef.current
+        .then(() => send(task.id, file))
+        .catch(() => fail(task.id, UPLOAD_FAILED))
+        .finally(() => {
+          unsentRef.current--;
+        });
     }
     return queueRef.current;
   }, []);

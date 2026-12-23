@@ -164,6 +164,45 @@ describe("useUploads", () => {
     expect(upload).toHaveBeenCalledWith(limit);
   });
 
+  it("tells a file that waits from one being sent and one the server has queued", async () => {
+    let accept!: () => void;
+    upload
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          accept = () => resolve({ ...accepted("d1"), message: "Document accepted for processing" });
+        }),
+      )
+      .mockReturnValue(new Promise(() => {}));
+    poll.mockResolvedValue(job("processing", "Queued for processing"));
+    const { result } = setup();
+    const shown = () => result.current.uploads.map((t) => [t.fileName, t.status, t.message]);
+
+    act(() => void result.current.uploadFiles([pdf("1.pdf"), pdf("2.pdf")]));
+    expect(shown()).toEqual([
+      ["1.pdf", "uploading", undefined],
+      ["2.pdf", "waiting", undefined],
+    ]);
+
+    await act(async () => accept());
+    expect(shown()).toEqual([
+      ["1.pdf", "pending", undefined],
+      ["2.pdf", "uploading", undefined],
+    ]);
+
+    await advance(1500);
+    expect(shown()[0]).toEqual(["1.pdf", "processing", undefined]);
+  });
+
+  it("sends a file at once when nothing is ahead of it", async () => {
+    upload.mockRejectedValueOnce(new ApiError("Down", 503)).mockReturnValue(new Promise(() => {}));
+    const { result, start } = setup();
+    await start(new File(["x"], "notes.txt"), pdf("1.pdf"));
+
+    act(() => void result.current.uploadFiles([pdf("2.pdf")]));
+
+    expect(result.current.uploads[0]).toMatchObject({ fileName: "2.pdf", status: "uploading" });
+  });
+
   it("uploads several files and reports each one", async () => {
     upload
       .mockRejectedValueOnce(new ApiError("Rate limit exceeded", 429))

@@ -3,8 +3,8 @@ import type { LibraryStatus } from "../hooks/useDocuments";
 import type { UploadTask } from "../hooks/useUploads";
 import type { DocumentMeta } from "../lib/api";
 import { formatDate } from "../lib/formatDate";
+import { plural } from "../lib/plural";
 import { DocIcon, PlusIcon, SpinnerIcon } from "./icons";
-import { StatusDot } from "./StatusDot";
 import { UploadRow } from "./Uploads";
 
 /**
@@ -35,6 +35,7 @@ function useBusyButton(action: () => Promise<unknown>, onButtonGone: () => void)
 }
 
 function DocumentRow({ doc, active, onSelect }: { doc: DocumentMeta; active: boolean; onSelect: () => void }) {
+  const details = [doc.page_count ? plural(doc.page_count, "page") : "", formatDate(doc.uploaded_at)];
   return (
     <li>
       <button
@@ -42,7 +43,7 @@ function DocumentRow({ doc, active, onSelect }: { doc: DocumentMeta; active: boo
         onClick={onSelect}
         title={doc.file_name}
         aria-current={active ? "true" : undefined}
-        className={`w-full flex items-start gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors ${
+        className={`w-full flex items-start gap-2.5 px-2.5 py-2 max-md:min-h-10 rounded-lg text-left transition-colors ${
           active
             ? "bg-blue-50 dark:bg-blue-950/50 ring-1 ring-inset ring-blue-200 dark:ring-blue-900"
             : "hover:bg-gray-100 dark:hover:bg-gray-800/60"
@@ -55,15 +56,9 @@ function DocumentRow({ doc, active, onSelect }: { doc: DocumentMeta; active: boo
           <span className={`block text-sm truncate ${active ? "text-blue-900 dark:text-blue-200" : ""}`}>
             {doc.file_name}
           </span>
-          <span className="block text-[11px] text-gray-500 dark:text-gray-400 mt-0.5">
-            {doc.page_count ? `${doc.page_count} pages` : ""}
-            {doc.page_count && doc.chunk_count ? " · " : ""}
-            {doc.chunk_count ? `${doc.chunk_count} chunks` : ""}
-            {formatDate(doc.uploaded_at) ? ` · ${formatDate(doc.uploaded_at)}` : ""}
+          <span className="block text-[11px] text-gray-600 dark:text-gray-400 mt-0.5">
+            {details.filter(Boolean).join(" · ")}
           </span>
-        </span>
-        <span className="mt-0.5">
-          <StatusDot status="completed" />
         </span>
       </button>
     </li>
@@ -137,14 +132,14 @@ export function DocumentList({
   return (
     <section className="flex flex-col min-h-0">
       <div className="px-4 pt-4 pb-2 flex items-center justify-between shrink-0">
-        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">
+        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">
           Documents
         </h2>
         <button
           ref={uploadRef}
           type="button"
           onClick={chooseFiles}
-          className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 px-2 py-1 rounded-md transition-colors"
+          className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 px-2 py-1 max-md:min-h-10 max-md:px-3 rounded-md transition-colors"
         >
           <PlusIcon className="size-3.5" />
           Upload
@@ -177,7 +172,7 @@ export function DocumentList({
         {failed && (
           <button
             {...retry.buttonProps}
-            className="shrink-0 text-xs font-medium px-2.5 py-1 rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors aria-disabled:opacity-50 aria-disabled:cursor-default"
+            className="shrink-0 text-xs font-medium px-2.5 py-1 max-md:min-h-10 rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors aria-disabled:opacity-50 aria-disabled:cursor-default"
           >
             {retry.busy ? "Loading…" : "Try again"}
           </button>
@@ -211,7 +206,7 @@ export function DocumentList({
           <button
             type="button"
             onClick={chooseFiles}
-            className="w-full flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-700 px-4 py-6 text-gray-400 dark:text-gray-500 hover:border-blue-400 hover:text-blue-500 dark:hover:border-blue-500 transition-colors"
+            className="w-full flex flex-col items-center gap-2 rounded-xl border-2 border-dashed border-gray-300 dark:border-gray-700 px-4 py-6 text-gray-500 dark:text-gray-400 hover:border-blue-400 hover:text-blue-600 dark:hover:border-blue-500 dark:hover:text-blue-400 transition-colors"
           >
             <DocIcon className="size-6" />
             <span className="text-xs font-medium">Upload a PDF</span>
@@ -235,7 +230,7 @@ export function DocumentList({
         {hasMore && (
           <button
             {...more.buttonProps}
-            className="w-full px-2.5 py-2 rounded-lg text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors aria-disabled:opacity-50 aria-disabled:cursor-default"
+            className="w-full px-2.5 py-2 max-md:min-h-10 rounded-lg text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors aria-disabled:opacity-50 aria-disabled:cursor-default"
           >
             {more.busy ? "Loading…" : "Load more"}
           </button>
