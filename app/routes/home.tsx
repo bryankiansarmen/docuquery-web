@@ -168,7 +168,7 @@ export default function Home() {
   async function loadDocuments(): Promise<DocumentMeta[]> {
     setDocumentsLoading(true);
     try {
-      const docs = await listDocuments();
+      const { documents: docs } = await listDocuments();
       setDocuments(docs);
       setConnected(true);
       // Use the latest state: the mount effect restores the saved id just

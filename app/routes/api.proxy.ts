@@ -36,17 +36,25 @@ async function forward(request: Request): Promise<Response> {
       headers,
       body,
       redirect: "manual",
+      // Stop the upstream work (an answer being generated) if the browser leaves.
+      signal: request.signal,
     });
     const responseHeaders = new Headers(response.headers);
     // Node's fetch decompresses the body; forwarding these would corrupt it.
     responseHeaders.delete("content-encoding");
     responseHeaders.delete("content-length");
     responseHeaders.delete("transfer-encoding");
+    // The server's compression middleware would hold back small event writes.
+    if (responseHeaders.get("content-type")?.startsWith("text/event-stream")) {
+      responseHeaders.set("cache-control", "no-cache, no-transform");
+    }
     return new Response(response.body, {
       status: response.status,
       headers: responseHeaders,
     });
   } catch {
+    // The browser left: nobody will read this, and nothing failed upstream.
+    if (request.signal.aborted) return new Response(null, { status: 499 });
     return Response.json(
       { detail: "The document service is unavailable" },
       { status: 502 },

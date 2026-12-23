@@ -21,3 +21,16 @@ describe("API client errors", () => {
     await expect(askQuestion("q", "d")).rejects.toMatchObject({ message: "Request failed (422)" });
   });
 });
+
+describe("listDocuments", () => {
+  it.each([
+    [0, "/api/documents"],
+    [100, "/api/documents?offset=100"],
+  ])("pages from offset %i and returns the total", async (offset, url) => {
+    stubFetch(200, { documents: [], total: 120 });
+
+    await expect(listDocuments(offset)).resolves.toEqual({ documents: [], total: 120 });
+
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe(url);
+  });
+});
