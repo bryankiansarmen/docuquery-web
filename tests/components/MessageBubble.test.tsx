@@ -98,10 +98,8 @@ describe("MessageBubble", () => {
   });
 
   it.each([
-    // Too few on one line to be refused before parsing.
-    ["sixty lists", "- ".repeat(60) + "a"],
-    // These parse, but a browser tab crashes when it lays out enough of them.
-    ["a few lists", "- ".repeat(200) + "a"],
+    // Not a list or quote, so only noticed once parsed.
+    ["emphasis", "*a **a ".repeat(60) + "a** a*".repeat(60)],
     ["lists", "- ".repeat(1000) + "a"],
     ["quotes", ">".repeat(3000) + "a"],
   ])("shows the text of %s nested too deeply to format", (_, content) => {
@@ -109,6 +107,40 @@ describe("MessageBubble", () => {
     render(<MessageBubble message={answer(content)} />);
 
     expect(screen.getByText(content)).toHaveClass("whitespace-pre-wrap");
+  });
+
+  const staircase = (lines: number, items: number) =>
+    Array.from({ length: lines }, (_, i) => "\t".repeat(Math.ceil((i * items) / 2)) + "- ".repeat(items) + "a")
+      .join("\n")
+      .padEnd(9990, "\n");
+
+  // The parser would block the browser for seconds on these.
+  it.each([
+    ["in a footnote", "[^1]: " + "- ".repeat(4990) + "a"],
+    ["after a byte order mark", "\uFEFF" + "- ".repeat(4990) + "a"],
+    ["with footnotes in between", ("- ".repeat(90) + "[^1]: ").repeat(53) + "a"],
+    ["over 10 lines", staircase(10, 99)],
+    ["over 2 lines", staircase(2, 99)],
+    ["over 15 lines", staircase(15, 20)],
+    ["over 40 lines", staircase(40, 5)],
+  ])("shows the text of lists nested very deeply %s", (_, content) => {
+    const { container } = render(<MessageBubble message={answer(content)} />);
+
+    expect(container.querySelector(".whitespace-pre-wrap")?.textContent).toBe(content);
+    expect(container.querySelector("li")).toBeNull();
+  });
+
+  it.each([
+    ["lists", Array.from({ length: 6 }, (_, i) => " ".repeat(4 * i) + "- a").join("\n"), "li", 6],
+    ["quotes", "> > > > > a", "blockquote", 5],
+    ["indented code", "```\n" + " ".repeat(60) + "a\n```", "pre code", 1],
+    ["a spaced rule", "a\n\n- - -\n\nb", "hr", 1],
+    ["a table", "|a|b|\n|-|-|\n|c|d|", "tr", 2],
+    ["a long gap in a paragraph", `*a*${" ".repeat(500)}b`, "em", 1],
+  ])("formats %s", (_, content, selector, count) => {
+    const { container } = render(<MessageBubble message={answer(content)} />);
+
+    expect(container.querySelectorAll(`.answer ${selector}`)).toHaveLength(count);
   });
 
   const table = (columns: number, rows: number) =>
@@ -144,7 +176,7 @@ describe("MessageBubble", () => {
 
   it("formats a growing answer again once it can be parsed", () => {
     silenceNestingErrors();
-    const { rerender } = render(<MessageBubble message={answer("- ".repeat(60) + "a")} isStreaming />);
+    const { rerender } = render(<MessageBubble message={answer("*a **a ".repeat(60) + "a** a*".repeat(60))} isStreaming />);
 
     rerender(<MessageBubble message={answer("**15 days**")} isStreaming />);
 

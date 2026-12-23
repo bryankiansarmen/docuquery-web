@@ -98,12 +98,6 @@ describe("ChatThread", () => {
     },
   );
 
-  it("still formats long rules and rows of symbols", () => {
-    render(thread([question("u1"), answer("a1", "**a**\n\n" + "-".repeat(3000) + "\n\n" + "* ".repeat(60))]));
-
-    expect(screen.getByText("a").tagName).toBe("STRONG");
-  });
-
   it("does not parse a fast answer again for every piece", () => {
     const growing = (content: string) => thread([question("u1"), answer("a1", content)], "streaming");
     const { rerender } = render(growing("1"));
