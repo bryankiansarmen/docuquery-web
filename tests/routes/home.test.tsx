@@ -12,6 +12,7 @@ import {
 } from "../../app/lib/api";
 import Home from "../../app/routes/home";
 import { silenceNestingErrors } from "../silenceNestingErrors";
+import { stubViewport } from "../viewport";
 
 vi.mock("../../app/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../app/lib/api")>()),
@@ -45,6 +46,7 @@ async function upload(container: HTMLElement, ...names: string[]) {
 describe("Home", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    stubViewport("desktop");
     vi.mocked(listDocuments).mockReset().mockResolvedValue(library("old"));
     vi.mocked(listSessions).mockReset().mockResolvedValue([]);
     vi.mocked(getSessionMessages).mockReset().mockResolvedValue([{ role: "assistant", content: "An earlier answer" }]);
@@ -128,6 +130,18 @@ describe("Home", () => {
     expect(localStorage.getItem("docuquery.documentId")).toBeNull();
     expect(localStorage.getItem("docuquery.sessionId")).toBeNull();
     expect(screen.queryByText("Document not found")).not.toBeInTheDocument();
+  });
+
+  it("forgets a saved document that is gone even when some pages are not loaded", async () => {
+    localStorage.setItem("docuquery.documentId", "gone");
+    vi.mocked(listDocuments).mockResolvedValue({ ...library("old"), total: 2 });
+    vi.mocked(listSessions).mockRejectedValue(new ApiError("Document not found", 404));
+
+    await renderHome();
+
+    expect(heading()).toBe("No document selected");
+    expect(localStorage.getItem("docuquery.documentId")).toBeNull();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("selects a finished upload when the saved document turns out to be gone", async () => {

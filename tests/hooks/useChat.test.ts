@@ -426,12 +426,9 @@ describe("useChat", () => {
       expect(result.current.messages.map((m) => m.content)).toEqual(["q", "a"]);
     });
 
-    it.each<[string, () => Promise<ChatTurn[]>]>([
-      ["404", () => Promise.reject(new ApiError("Not found", 404))],
-      ["no messages", () => Promise.resolve([])],
-    ])("starts fresh when the saved session is gone (%s)", async (_, reply) => {
+    it("starts fresh when the saved session has no messages", async () => {
       save("d1", "s1");
-      vi.mocked(getSessionMessages).mockImplementation(reply);
+      vi.mocked(getSessionMessages).mockResolvedValue([]);
 
       const { result, onError } = await renderChat();
 
@@ -441,15 +438,46 @@ describe("useChat", () => {
       expect(onError).not.toHaveBeenCalled();
     });
 
-    it.each([
-      [404, []],
-      [503, [["Session list failed"]]],
-    ])("reports a failed session list on restore unless it is a 404 (%i)", async (status, reported) => {
-      vi.mocked(listSessions).mockRejectedValue(new ApiError("Session list failed", status));
+    // The API answers 404 only for an unknown document. An unknown session just has no messages.
+    describe.each([
+      ["session list", () => vi.mocked(listSessions)],
+      ["messages", () => vi.mocked(getSessionMessages)],
+    ])("when the %s of the saved document answers 404", (_, call) => {
+      const notFound = new ApiError("Document not found", 404);
+
+      it.each([false, true])("forgets the document (StrictMode: %s)", async (strict) => {
+        save("d1", "s1");
+        call().mockRejectedValue(notFound);
+
+        const { result, onError } = await renderChat({ strict });
+
+        expect(result.current).toMatchObject({ documentId: "", sessionId: "", messages: [], status: "idle" });
+        expect(saved()).toEqual([null, null]);
+        expect(onError).not.toHaveBeenCalled();
+      });
+
+      it("keeps the document the user has opened meanwhile", async () => {
+        save("d1", "s1");
+        const slow = deferred<never>();
+        call().mockReturnValueOnce(slow.promise);
+        const { result, onError } = await renderChat();
+
+        await act(async () => result.current.selectDocument("d2"));
+        await act(async () => slow.reject(notFound));
+
+        expect(result.current.documentId).toBe("d2");
+        expect(saved()).toEqual(["d2", null]);
+        expect(onError).not.toHaveBeenCalled();
+      });
+    });
+
+    it("reports a failed session list on restore", async () => {
+      vi.mocked(listSessions).mockRejectedValue(new ApiError("Session list failed", 503));
 
       const { onError } = await renderOnDocument();
 
-      expect(onError.mock.calls).toEqual(reported);
+      expect(onError.mock.calls).toEqual([["Session list failed"]]);
+      expect(saved()).toEqual(["d1", null]);
     });
 
     it("still reports a 404 for the sessions of a document the user selects", async () => {

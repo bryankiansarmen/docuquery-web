@@ -103,40 +103,54 @@ export function useChat({ onError }: { onError?: (message: string) => void } = {
     answer?.abort();
   }, []);
 
-  const loadSessions = useCallback(async ({ restoring = false } = {}) => {
-    const request = ++listStartedRef.current;
-    try {
-      const sessions = await listSessions(stateRef.current.documentId);
-      if (request <= listAppliedRef.current) return;
-      listAppliedRef.current = request;
-      update({ sessions });
-    } catch (error) {
-      // The saved document may be gone, which the page finds out and cleans up itself.
-      if (restoring && isNotFound(error)) return;
-      if (request === listStartedRef.current && request > listAppliedRef.current) {
-        onErrorRef.current?.(describe(error));
-      }
-    }
-  }, [update]);
-
   /** Ignore every session list requested so far. */
   const dropSessionLists = useCallback(() => {
     listAppliedRef.current = listStartedRef.current;
   }, []);
 
+  /** Close a saved document that no longer exists, unless the user has opened another one. */
+  const forget = useCallback(
+    (documentId: string) => {
+      if (stateRef.current.documentId !== documentId) return;
+      leave();
+      dropSessionLists();
+      update(EMPTY);
+    },
+    [leave, dropSessionLists, update],
+  );
+
+  const loadSessions = useCallback(async ({ restoring = false } = {}) => {
+    const request = ++listStartedRef.current;
+    const { documentId } = stateRef.current;
+    try {
+      const sessions = await listSessions(documentId);
+      if (request <= listAppliedRef.current) return;
+      listAppliedRef.current = request;
+      update({ sessions });
+    } catch (error) {
+      // The API answers 404 only for an unknown document.
+      if (restoring && isNotFound(error)) return forget(documentId);
+      if (request === listStartedRef.current && request > listAppliedRef.current) {
+        onErrorRef.current?.(describe(error));
+      }
+    }
+  }, [update, forget]);
+
   const loadConversation = useCallback(
-    async (sessionId: string, onGone?: () => void) => {
+    async (sessionId: string, { restoring = false, onGone }: { restoring?: boolean; onGone?: () => void } = {}) => {
+      const { documentId } = stateRef.current;
       leave();
       const view = viewRef.current;
       update({ sessionId, messages: [], status: "loading" });
       try {
-        const turns = await getSessionMessages(stateRef.current.documentId, sessionId);
+        const turns = await getSessionMessages(documentId, sessionId);
         if (view !== viewRef.current) return;
         if (turns.length > 0) {
           update({ messages: turns.map((turn) => ({ ...turn, id: nextId() })), status: "idle" });
           return;
         }
       } catch (error) {
+        if (restoring && isNotFound(error)) return forget(documentId);
         if (view !== viewRef.current) return;
         if (!isNotFound(error)) {
           // Keep the id, so that opening the session again or a reload can recover.
@@ -149,7 +163,7 @@ export function useChat({ onError }: { onError?: (message: string) => void } = {
       update({ sessionId: "", status: "idle" });
       onGone?.();
     },
-    [leave, update],
+    [leave, update, forget],
   );
 
   useEffect(() => {
@@ -158,7 +172,7 @@ export function useChat({ onError }: { onError?: (message: string) => void } = {
     if (documentId) {
       update({ documentId });
       void loadSessions({ restoring: true });
-      if (sessionId) void loadConversation(sessionId);
+      if (sessionId) void loadConversation(sessionId, { restoring: true });
     }
     return () => {
       leave();
@@ -181,9 +195,11 @@ export function useChat({ onError }: { onError?: (message: string) => void } = {
     (id: string) => {
       const { documentId, sessionId } = stateRef.current;
       if (!documentId || !id || (id === sessionId && !loadFailedRef.current)) return;
-      void loadConversation(id, () => {
-        onErrorRef.current?.("This conversation is no longer available.");
-        void loadSessions(); // the list still shows it
+      void loadConversation(id, {
+        onGone: () => {
+          onErrorRef.current?.("This conversation is no longer available.");
+          void loadSessions(); // the list still shows it
+        },
       });
     },
     [loadConversation, loadSessions],

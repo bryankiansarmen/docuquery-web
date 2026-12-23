@@ -3,7 +3,8 @@ export type ToastMessage = { type: "error" | "success"; text: string };
 /** The status region stays mounted, since some screen readers miss one that arrives with its text. */
 export function Toast({ toast }: { toast: ToastMessage | null }) {
   return (
-    <>
+    // Above the drawer, in which an action may fail.
+    <div className="relative z-50 bg-white dark:bg-gray-950">
       {toast?.type === "error" && (
         <div
           role="alert"
@@ -19,6 +20,6 @@ export function Toast({ toast }: { toast: ToastMessage | null }) {
           </div>
         )}
       </div>
-    </>
+    </div>
   );
 }
