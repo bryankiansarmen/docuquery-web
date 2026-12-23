@@ -88,6 +88,30 @@ describe("Home", () => {
     expect(screen.getByText("a.pdf is ready")).toBeInTheDocument();
   });
 
+  it("names the uploaded file even when its document is not listed", async () => {
+    localStorage.setItem("docuquery.documentId", "old");
+    vi.mocked(uploadDocument).mockResolvedValue({ job_id: "", status: "completed", document_id: "ancient" });
+    const { container } = await renderHome();
+
+    await upload(container, "report.pdf");
+    await advance(0);
+
+    expect(screen.getByText("report.pdf is ready")).toBeInTheDocument();
+    expect(heading()).toBe("old.pdf");
+  });
+
+  it("only announces a ready document whose row could not be loaded", async () => {
+    const { container } = await renderHome();
+    vi.mocked(listDocuments).mockRejectedValue(new Error("503"));
+
+    await upload(container, "a.pdf");
+    await advance(1500);
+
+    expect(screen.getByText("a.pdf is ready")).toBeInTheDocument();
+    expect(heading()).toBe("No document selected");
+    expect(localStorage.getItem("docuquery.documentId")).toBeNull();
+  });
+
   it("forgets a saved document that is no longer listed", async () => {
     localStorage.setItem("docuquery.documentId", "gone");
 

@@ -119,6 +119,71 @@ describe("useDocuments", () => {
     expect(ids(result.current.documents)).toEqual(["b", "a"]);
   });
 
+  it("refreshes the first page when the next one adds nothing", async () => {
+    list
+      .mockResolvedValueOnce(page(["b", "a"], 3))
+      // "c" was uploaded after page one loaded, so the offset now yields "a" again.
+      .mockResolvedValueOnce(page(["a"], 4))
+      .mockResolvedValueOnce(page(["d", "c", "b"], 4));
+    const { result } = await renderLoaded();
+
+    await act(() => result.current.loadMore());
+
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(list).toHaveBeenLastCalledWith();
+    expect(ids(result.current.documents)).toEqual(["d", "c", "b", "a"]);
+  });
+
+  it("tries the refresh only once if that adds nothing either", async () => {
+    list.mockResolvedValueOnce(page(["a"], 2)).mockResolvedValue(page(["a"], 2));
+    const { result } = await renderLoaded();
+
+    await act(() => result.current.loadMore());
+
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(ids(result.current.documents)).toEqual(["a"]);
+  });
+
+  it("keeps the total of a refresh applied while loading more", async () => {
+    const next = deferred();
+    list
+      .mockResolvedValueOnce(page(["b"], 2))
+      .mockReturnValueOnce(next.promise)
+      .mockResolvedValueOnce(page(["c", "b"], 3));
+    const { result } = await renderLoaded();
+
+    await act(async () => {
+      const more = result.current.loadMore();
+      await result.current.refresh();
+      next.resolve(page(["a"], 2));
+      await more;
+    });
+
+    expect(result.current.total).toBe(3);
+    expect(ids(result.current.documents)).toEqual(["c", "b", "a"]);
+  });
+
+  it("applies an older success after a newer refresh failed", async () => {
+    const older = deferred();
+    list
+      .mockResolvedValueOnce(page(["a"]))
+      .mockReturnValueOnce(older.promise)
+      .mockRejectedValueOnce(new Error("503"));
+    const { result } = await renderLoaded();
+
+    let resolved: DocumentMeta[] = [];
+    await act(async () => {
+      const first = result.current.refresh();
+      await result.current.refresh();
+      older.resolve(page(["b", "a"]));
+      resolved = await first;
+    });
+
+    expect(result.current.status).toBe("ready");
+    expect(ids(result.current.documents)).toEqual(["b", "a"]);
+    expect(ids(resolved)).toEqual(["b", "a"]);
+  });
+
   it("keeps later pages when refreshing the first", async () => {
     list
       .mockResolvedValueOnce(page(["c", "b"], 3))

@@ -19,7 +19,7 @@ export function useDocuments() {
   const documentsRef = useRef<DocumentMeta[]>([]);
   const totalRef = useRef(0);
   const startedRef = useRef(0);
-  const appliedRef = useRef(0);
+  const appliedRef = useRef(0); // the newest refresh that succeeded
   const loadingMoreRef = useRef(false);
 
   const show = useCallback((docs: DocumentMeta[], count: number) => {
@@ -40,10 +40,8 @@ export function useDocuments() {
         setStatus("ready");
       }
     } catch {
-      if (request > appliedRef.current) {
-        appliedRef.current = request;
-        setStatus("error");
-      }
+      // A failure changes no documents, so an older refresh may still apply.
+      if (request > appliedRef.current) setStatus("error");
     }
     return documentsRef.current;
   }, [show]);
@@ -53,12 +51,19 @@ export function useDocuments() {
     if (loadingMoreRef.current || documentsRef.current.length >= totalRef.current) return;
     loadingMoreRef.current = true;
     try {
+      const applied = appliedRef.current;
       const page = await listDocuments(documentsRef.current.length);
-      show(merge(documentsRef.current, page.documents), page.total);
+      const shown = documentsRef.current;
+      const docs = merge(shown, page.documents);
+      // A refresh applied meanwhile knows the total better than this page.
+      const count = appliedRef.current === applied ? page.total : totalRef.current;
+      show(docs, count);
+      // Uploads made since page one shift the offsets, hiding the new documents at the top.
+      if (docs.length === shown.length && docs.length < count) await refresh();
     } finally {
       loadingMoreRef.current = false;
     }
-  }, [show]);
+  }, [show, refresh]);
 
   useEffect(() => {
     void refresh();

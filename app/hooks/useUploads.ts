@@ -13,6 +13,7 @@ const FAST_POLLS = 5;
 const FAST_DELAY_MS = 1500;
 const SLOW_DELAY_MS = 4000;
 const MAX_POLL_FAILURES = 10;
+const UPLOAD_FAILED = "Upload failed. Please try again.";
 
 // crypto.randomUUID is unavailable over plain HTTP on a LAN address.
 let lastId = 0;
@@ -26,7 +27,7 @@ function uploadError(error: unknown): string {
   if (error instanceof ApiError) return error.message;
   // fetch rejects with a TypeError when the request never got an answer.
   if (error instanceof TypeError) return "Could not reach the server. Please try again.";
-  return "Upload failed";
+  return UPLOAD_FAILED;
 }
 
 function isTransient(error: unknown): boolean {
@@ -39,7 +40,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  * Upload files one at a time and follow each job until it ends. `onReady` is
  * called once per processed document, and its task then leaves `uploads`.
  */
-export function useUploads({ onReady }: { onReady: (documentId: string) => void }) {
+export function useUploads({ onReady }: { onReady: (documentId: string, fileName: string) => void }) {
   const [uploads, setUploads] = useState<UploadTask[]>([]);
   const onReadyRef = useRef(onReady);
   const queueRef = useRef<Promise<void>>(Promise.resolve());
@@ -66,12 +67,12 @@ export function useUploads({ onReady }: { onReady: (documentId: string) => void 
 
     const fail = (id: string, message: string) => update(id, { status: "failed", message });
 
-    const finish = (id: string, documentId: string) => {
+    const finish = (id: string, documentId: string, fileName: string) => {
       setUploads((prev) => prev.filter((t) => t.id !== id));
-      onReadyRef.current(documentId);
+      onReadyRef.current(documentId, fileName);
     };
 
-    async function follow(id: string, jobId: string, documentId: string) {
+    async function follow(id: string, fileName: string, jobId: string, documentId: string) {
       let failures = 0;
       for (let polls = 0; ; polls++) {
         await wait(polls < FAST_POLLS ? FAST_DELAY_MS : SLOW_DELAY_MS);
@@ -93,7 +94,7 @@ export function useUploads({ onReady }: { onReady: (documentId: string) => void 
         if (!isWanted(id)) return;
         failures = 0;
 
-        if (job.status === "completed") return finish(id, documentId);
+        if (job.status === "completed") return finish(id, documentId, fileName);
         if (job.status === "failed") {
           return fail(id, job.message || "Processing failed. Please try uploading the document again.");
         }
@@ -106,14 +107,16 @@ export function useUploads({ onReady }: { onReady: (documentId: string) => void 
       let response;
       try {
         response = await uploadDocument(file);
+        // A 2xx reply that is not JSON arrives as null.
+        if (!response?.status) throw new Error("Unreadable upload reply");
       } catch (error) {
         if (isWanted(id)) fail(id, uploadError(error));
         return;
       }
       if (!isWanted(id)) return;
-      if (response.status === "completed") return finish(id, response.document_id);
+      if (response.status === "completed") return finish(id, response.document_id, file.name);
       update(id, { status: response.status, message: response.message });
-      void follow(id, response.job_id, response.document_id);
+      void follow(id, file.name, response.job_id, response.document_id);
     }
 
     const added = files.map((file) => {
@@ -129,7 +132,9 @@ export function useUploads({ onReady }: { onReady: (documentId: string) => void 
     setUploads((prev) => [...added.map(({ task }) => task), ...prev]);
 
     for (const { file, task } of added) {
-      if (task.status === "pending") queueRef.current = queueRef.current.then(() => send(task.id, file));
+      if (task.status !== "pending") continue;
+      // The queue must never reject, or every later upload would be skipped.
+      queueRef.current = queueRef.current.then(() => send(task.id, file)).catch(() => fail(task.id, UPLOAD_FAILED));
     }
     return queueRef.current;
   }, []);

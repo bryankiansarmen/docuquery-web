@@ -100,7 +100,7 @@ function StatusDot({ status }: { status: "ready" | UploadStatus }) {
 
 export default function Home() {
   const { documents, status: libraryStatus, refresh } = useDocuments();
-  const { uploads, uploadFiles } = useUploads({ onReady: (id) => void handleReady(id) });
+  const { uploads, uploadFiles } = useUploads({ onReady: (id, name) => void handleReady(id, name) });
   const [documentId, setDocumentId] = useState("");
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [sessionId, setSessionId] = useState("");
@@ -135,7 +135,8 @@ export default function Home() {
   }, [libraryStatus, documents]);
 
   useEffect(() => {
-    if (libraryStatus === "error") showToast("Failed to load documents");
+    // Only before a first load: a later reload follows an upload, whose "ready" toast must stay.
+    if (libraryStatus === "error" && !restoredRef.current) showToast("Failed to load documents");
   }, [libraryStatus]);
 
   useEffect(() => {
@@ -167,9 +168,10 @@ export default function Home() {
   }
 
   // Select a finished upload only if the user has nothing open to be taken from.
-  async function handleReady(readyId: string) {
+  async function handleReady(readyId: string, fileName: string) {
     const docs = await refresh();
     const ready = docs.find((d) => d.document_id === readyId);
+    // Without its row the page cannot show or query a document, so only announce it.
     if (ready && !docs.some((d) => d.document_id === documentIdRef.current)) {
       // Set at once, so another upload finishing now sees the selection.
       documentIdRef.current = readyId;
@@ -178,7 +180,7 @@ export default function Home() {
       await loadSessions(readyId);
       return;
     }
-    showToast(`${ready?.file_name ?? "Your document"} is ready`, "success");
+    showToast(`${fileName} is ready`, "success");
   }
 
   async function loadSessions(docId: string) {

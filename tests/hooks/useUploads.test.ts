@@ -67,7 +67,7 @@ describe("useUploads", () => {
     await advance(30_000);
 
     expect(onReady).toHaveBeenCalledTimes(1);
-    expect(onReady).toHaveBeenCalledWith("d1");
+    expect(onReady).toHaveBeenCalledWith("d1", "a.pdf");
     expect(result.current.uploads).toEqual([]);
     expect(poll).toHaveBeenCalledTimes(2);
   });
@@ -135,7 +135,7 @@ describe("useUploads", () => {
     await advance(30_000);
 
     expect(onReady).toHaveBeenCalledTimes(1);
-    expect(onReady).toHaveBeenCalledWith("d9");
+    expect(onReady).toHaveBeenCalledWith("d9", "a.pdf");
     expect(poll).not.toHaveBeenCalled();
     expect(result.current.uploads).toEqual([]);
   });
@@ -185,12 +185,43 @@ describe("useUploads", () => {
 
     await advance(1500);
 
-    expect(onReady.mock.calls).toEqual([["d3"]]);
+    expect(onReady.mock.calls).toEqual([["d3", "3.pdf"]]);
     expect(result.current.uploads.map((t) => [t.id, t.status])).toEqual([
       [before[0], "failed"],
       [before[1], "failed"],
       [before[3], "processing"],
     ]);
+  });
+
+  it.each([
+    ["nothing", null],
+    ["text", "<html>"],
+    ["no status", {}],
+  ])("fails an upload answered with %s and goes on to the next", async (_name, reply) => {
+    upload.mockResolvedValueOnce(reply as never).mockResolvedValueOnce(accepted("d2"));
+    const { result, start } = setup();
+
+    await start(pdf("1.pdf"), pdf("2.pdf"));
+
+    expect(upload).toHaveBeenCalledTimes(2);
+    expect(result.current.uploads).toMatchObject([
+      { fileName: "1.pdf", status: "failed", message: "Upload failed. Please try again." },
+      { fileName: "2.pdf", status: "pending" },
+    ]);
+  });
+
+  it("keeps the queue going if onReady throws", async () => {
+    upload
+      .mockResolvedValueOnce({ job_id: "", status: "completed", document_id: "d1" })
+      .mockResolvedValueOnce(accepted("d2"));
+    const { onReady, start } = setup();
+    onReady.mockImplementationOnce(() => {
+      throw new Error("boom");
+    });
+
+    await start(pdf("1.pdf"), pdf("2.pdf"));
+
+    expect(upload).toHaveBeenCalledTimes(2);
   });
 
   it("uploads one file at a time, including files added meanwhile", async () => {
