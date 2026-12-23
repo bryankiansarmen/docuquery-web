@@ -1,0 +1,117 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { createElement } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  getSessionMessages,
+  getUploadStatus,
+  listDocuments,
+  listSessions,
+  uploadDocument,
+} from "../../app/lib/api";
+import Home from "../../app/routes/home";
+
+vi.mock("../../app/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../app/lib/api")>()),
+  listDocuments: vi.fn(),
+  listSessions: vi.fn(),
+  getSessionMessages: vi.fn(),
+  uploadDocument: vi.fn(),
+  getUploadStatus: vi.fn(),
+}));
+
+const doc = (id: string) => ({ document_id: id, file_name: `${id}.pdf`, uploaded_at: "" });
+const library = (...ids: string[]) => ({ documents: ids.map(doc), total: ids.length });
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
+
+async function renderHome() {
+  const view = render(createElement(Home));
+  await advance(0);
+  return view;
+}
+
+async function upload(container: HTMLElement, ...names: string[]) {
+  const input = container.querySelector('input[type="file"]')!;
+  const files = names.map((name) => new File(["x"], name, { type: "application/pdf" }));
+  await act(async () => {
+    fireEvent.change(input, { target: { files } });
+  });
+}
+
+describe("Home", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.mocked(listDocuments).mockReset().mockResolvedValue(library("old"));
+    vi.mocked(listSessions).mockReset().mockResolvedValue([]);
+    vi.mocked(getSessionMessages).mockReset();
+    vi.mocked(uploadDocument)
+      .mockReset()
+      .mockImplementation(async (file) => ({
+        job_id: `job-${file.name}`,
+        status: "pending",
+        document_id: file.name.replace(".pdf", ""),
+      }));
+    vi.mocked(getUploadStatus).mockReset().mockResolvedValue({ job_id: "j", status: "completed" });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("selects only the first upload to finish when nothing is selected", async () => {
+    const { container } = await renderHome();
+    vi.mocked(listDocuments).mockResolvedValue(library("b", "a", "old"));
+
+    await upload(container, "a.pdf", "b.pdf");
+    await advance(1500);
+
+    expect(heading()).toBe("a.pdf");
+    expect(screen.getByText("b.pdf is ready")).toBeInTheDocument();
+    expect(listSessions).toHaveBeenCalledWith("a");
+  });
+
+  it("leaves the user in the conversation they are reading", async () => {
+    localStorage.setItem("docuquery.documentId", "old");
+    vi.mocked(listSessions).mockResolvedValue([{ session_id: "s1", title: "Earlier chat", message_count: 1 }]);
+    vi.mocked(getSessionMessages).mockResolvedValue([{ role: "assistant", content: "An earlier answer" }]);
+    const { container } = await renderHome();
+    await act(async () => {
+      fireEvent.click(screen.getByText("Earlier chat"));
+    });
+    vi.mocked(listDocuments).mockResolvedValue(library("a", "old"));
+
+    await upload(container, "a.pdf");
+    await advance(1500);
+
+    expect(heading()).toBe("old.pdf");
+    expect(screen.getByText("An earlier answer")).toBeInTheDocument();
+    expect(screen.getByText("a.pdf is ready")).toBeInTheDocument();
+  });
+
+  it("forgets a saved document that is no longer listed", async () => {
+    localStorage.setItem("docuquery.documentId", "gone");
+
+    await renderHome();
+
+    expect(localStorage.getItem("docuquery.documentId")).toBeNull();
+    expect(listSessions).not.toHaveBeenCalled();
+  });
+
+  it("says when the library could not be loaded", async () => {
+    vi.mocked(listDocuments).mockRejectedValue(new Error("503"));
+
+    await renderHome();
+
+    expect(screen.getByText("Failed to load documents")).toBeInTheDocument();
+    expect(screen.getByText("Offline")).toBeInTheDocument();
+  });
+
+  it("shows why an upload failed", async () => {
+    const { container } = await renderHome();
+
+    await upload(container, "notes.txt");
+
+    expect(screen.getByText("notes.txt")).toBeInTheDocument();
+    expect(screen.getByText("Only PDF files are supported")).toBeInTheDocument();
+  });
+});

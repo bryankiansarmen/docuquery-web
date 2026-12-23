@@ -1,17 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { Route } from "./+types/home";
 import {
-  listDocuments,
   listSessions,
   getSessionMessages,
   askQuestion,
-  uploadDocument,
-  getUploadStatus,
   type DocumentMeta,
   type SessionSummary,
   type ChatTurn,
   type UploadStatus,
 } from "../lib/api";
+import { useDocuments } from "../hooks/useDocuments";
+import { useUploads } from "../hooks/useUploads";
 
 export function meta({}: Route.MetaArgs) {
   return [
@@ -24,13 +23,6 @@ type Message = ChatTurn & {
   id: string;
   source_file?: string;
   error?: boolean;
-};
-
-type UploadTask = {
-  jobId: string;
-  fileName: string;
-  status: UploadStatus;
-  message?: string;
 };
 
 const STORAGE_KEYS = {
@@ -107,23 +99,22 @@ function StatusDot({ status }: { status: "ready" | UploadStatus }) {
 }
 
 export default function Home() {
-  const [documents, setDocuments] = useState<DocumentMeta[]>([]);
+  const { documents, status: libraryStatus, refresh } = useDocuments();
+  const { uploads, uploadFiles } = useUploads({ onReady: (id) => void handleReady(id) });
   const [documentId, setDocumentId] = useState("");
-  const [uploads, setUploads] = useState<UploadTask[]>([]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [sessionId, setSessionId] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [documentsLoading, setDocumentsLoading] = useState(true);
-  const [connected, setConnected] = useState<null | boolean>(null);
   const [toast, setToast] = useState<{ type: "error" | "success"; text: string } | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const pollTimersRef = useRef<Map<string, number>>(new Map());
   const toastTimerRef = useRef<number | null>(null);
+  const documentIdRef = useRef(documentId);
+  const restoredRef = useRef(false);
 
   const selectedDoc = documents.find((d) => d.document_id === documentId);
 
@@ -132,13 +123,24 @@ export default function Home() {
     const storedSessionId = load(STORAGE_KEYS.sessionId);
     setDocumentId(storedDocId);
     setSessionId(storedSessionId);
-
-    void loadDocuments().then((docs) => {
-      if (storedDocId && docs.some((d) => d.document_id === storedDocId)) {
-        void loadSessions(storedDocId);
-      }
-    });
   }, []);
+
+  // Once the library has first loaded, check the saved document against it.
+  useEffect(() => {
+    if (libraryStatus !== "ready" || restoredRef.current) return;
+    restoredRef.current = true;
+    if (!documentId) return;
+    if (documents.some((d) => d.document_id === documentId)) void loadSessions(documentId);
+    else setDocumentId("");
+  }, [libraryStatus, documents]);
+
+  useEffect(() => {
+    if (libraryStatus === "error") showToast("Failed to load documents");
+  }, [libraryStatus]);
+
+  useEffect(() => {
+    documentIdRef.current = documentId;
+  }, [documentId]);
 
   useEffect(() => {
     save(STORAGE_KEYS.documentId, documentId);
@@ -154,7 +156,6 @@ export default function Home() {
 
   useEffect(() => {
     return () => {
-      pollTimersRef.current.forEach((timer) => window.clearTimeout(timer));
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
@@ -165,25 +166,19 @@ export default function Home() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 4000);
   }
 
-  async function loadDocuments(): Promise<DocumentMeta[]> {
-    setDocumentsLoading(true);
-    try {
-      const { documents: docs } = await listDocuments();
-      setDocuments(docs);
-      setConnected(true);
-      // Use the latest state: the mount effect restores the saved id just
-      // before this async request resolves.
-      setDocumentId((current) =>
-        current && !docs.some((d) => d.document_id === current) ? "" : current,
-      );
-      return docs;
-    } catch (e) {
-      setConnected(false);
-      showToast(e instanceof Error ? e.message : "Failed to load documents");
-      return [];
-    } finally {
-      setDocumentsLoading(false);
+  // Select a finished upload only if the user has nothing open to be taken from.
+  async function handleReady(readyId: string) {
+    const docs = await refresh();
+    const ready = docs.find((d) => d.document_id === readyId);
+    if (ready && !docs.some((d) => d.document_id === documentIdRef.current)) {
+      // Set at once, so another upload finishing now sees the selection.
+      documentIdRef.current = readyId;
+      setDocumentId(readyId);
+      setSessionId("");
+      await loadSessions(readyId);
+      return;
     }
+    showToast(`${ready?.file_name ?? "Your document"} is ready`, "success");
   }
 
   async function loadSessions(docId: string) {
@@ -225,85 +220,6 @@ export default function Home() {
     }
   }
 
-  function startPolling(jobId: string, documentIdForJob: string) {
-    const tick = async () => {
-      let status: UploadStatus | null = null;
-      let message = "";
-      try {
-        const job = await getUploadStatus(jobId);
-        status = job.status;
-        message = job.message ?? "";
-      } catch {
-        status = "failed";
-        message = "Could not check upload status";
-      }
-
-      setUploads((prev) =>
-        prev.map((t) => (t.jobId === jobId ? { ...t, status: status ?? t.status, message } : t)),
-      );
-
-      if (status === "completed" || status === "failed") {
-        pollTimersRef.current.delete(jobId);
-        if (status === "completed") {
-          const docs = await loadDocuments();
-          const match = docs.find((d) => d.document_id === documentIdForJob);
-          if (match) {
-            setDocumentId(match.document_id);
-            await loadSessions(match.document_id);
-          }
-          setTimeout(() => {
-            setUploads((prev) => prev.filter((t) => t.jobId !== jobId));
-          }, 1500);
-        }
-        return;
-      }
-
-      const timer = window.setTimeout(tick, 1500);
-      pollTimersRef.current.set(jobId, timer);
-    };
-    void tick();
-  }
-
-  async function handleUpload(file: File | undefined) {
-    if (!file) return;
-    if (!file.name.toLowerCase().endsWith(".pdf")) {
-      showToast("Only PDF files are supported");
-      return;
-    }
-    if (file.size > 25 * 1024 * 1024) {
-      showToast("File too large. Maximum size is 25 MB");
-      return;
-    }
-
-    const taskId = crypto.randomUUID();
-    setUploads((prev) => [{ jobId: taskId, fileName: file.name, status: "pending", message: "Uploading…" }, ...prev]);
-
-    try {
-      const res = await uploadDocument(file);
-      if (res.status === "completed") {
-        setUploads((prev) => prev.filter((t) => t.jobId !== taskId));
-        const docs = await loadDocuments();
-        const match = docs.find((d) => d.document_id === res.document_id);
-        if (match) {
-          setDocumentId(match.document_id);
-          await loadSessions(match.document_id);
-        }
-        showToast("Document already processed", "success");
-        return;
-      }
-      setUploads((prev) =>
-        prev.map((t) => (t.jobId === taskId ? { ...t, jobId: res.job_id, status: res.status, message: res.message } : t)),
-      );
-      startPolling(res.job_id, res.document_id);
-    } catch (e) {
-      setUploads((prev) =>
-        prev.map((t) =>
-          t.jobId === taskId ? { ...t, status: "failed", message: e instanceof Error ? e.message : "Upload failed" } : t,
-        ),
-      );
-    }
-  }
-
   async function sendMessage() {
     const message = input.trim();
     if (!message || loading) return;
@@ -342,6 +258,8 @@ export default function Home() {
     }
   }
 
+  const documentsLoading = libraryStatus === "loading";
+  const connected = documentsLoading ? null : libraryStatus === "ready";
   const showUploadEmpty = !documentsLoading && documents.length === 0 && uploads.length === 0;
 
   return (
@@ -472,7 +390,7 @@ export default function Home() {
                 <>
                   {uploads.map((task) => (
                     <div
-                      key={task.jobId}
+                      key={task.id}
                       className="flex items-start gap-2.5 px-2.5 py-2 rounded-lg bg-gray-50 dark:bg-gray-800/60"
                     >
                       <DocIcon className="size-4 mt-0.5 text-gray-400" />
@@ -699,7 +617,7 @@ export default function Home() {
         accept=".pdf,application/pdf"
         className="hidden"
         onChange={(e) => {
-          void handleUpload(e.target.files?.[0]);
+          void uploadFiles(Array.from(e.target.files ?? []));
           e.target.value = "";
         }}
       />

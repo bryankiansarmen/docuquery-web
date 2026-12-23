@@ -1,0 +1,144 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, getUploadStatus, uploadDocument, type UploadJob, type UploadStatus } from "../lib/api";
+
+export type UploadTask = {
+  id: string;
+  fileName: string;
+  status: UploadStatus;
+  message?: string;
+};
+
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const FAST_POLLS = 5;
+const FAST_DELAY_MS = 1500;
+const SLOW_DELAY_MS = 4000;
+const MAX_POLL_FAILURES = 10;
+
+// crypto.randomUUID is unavailable over plain HTTP on a LAN address.
+let lastId = 0;
+
+function rejection(file: File): string | undefined {
+  if (!file.name.toLowerCase().endsWith(".pdf")) return "Only PDF files are supported";
+  if (file.size > MAX_FILE_BYTES) return "File too large. Maximum size is 25 MB";
+}
+
+function uploadError(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
+  // fetch rejects with a TypeError when the request never got an answer.
+  if (error instanceof TypeError) return "Could not reach the server. Please try again.";
+  return "Upload failed";
+}
+
+function isTransient(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status === 429 || error.status >= 500;
+}
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Upload files one at a time and follow each job until it ends. `onReady` is
+ * called once per processed document, and its task then leaves `uploads`.
+ */
+export function useUploads({ onReady }: { onReady: (documentId: string) => void }) {
+  const [uploads, setUploads] = useState<UploadTask[]>([]);
+  const onReadyRef = useRef(onReady);
+  const queueRef = useRef<Promise<void>>(Promise.resolve());
+  const dismissedRef = useRef(new Set<string>());
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    onReadyRef.current = onReady;
+  });
+
+  useEffect(() => {
+    // Set here too: StrictMode runs the cleanup once and then mounts again.
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const uploadFiles = useCallback((files: File[]): Promise<void> => {
+    const isWanted = (id: string) => mountedRef.current && !dismissedRef.current.has(id);
+
+    const update = (id: string, changes: Partial<UploadTask>) =>
+      setUploads((prev) => prev.map((t) => (t.id === id ? { ...t, ...changes } : t)));
+
+    const fail = (id: string, message: string) => update(id, { status: "failed", message });
+
+    const finish = (id: string, documentId: string) => {
+      setUploads((prev) => prev.filter((t) => t.id !== id));
+      onReadyRef.current(documentId);
+    };
+
+    async function follow(id: string, jobId: string, documentId: string) {
+      let failures = 0;
+      for (let polls = 0; ; polls++) {
+        await wait(polls < FAST_POLLS ? FAST_DELAY_MS : SLOW_DELAY_MS);
+        if (!isWanted(id)) return;
+
+        let job: UploadJob;
+        try {
+          job = await getUploadStatus(jobId);
+          if (!job?.status) throw new TypeError("Unreadable upload status");
+        } catch (error) {
+          if (!isWanted(id)) return;
+          if (error instanceof ApiError && error.status === 404) {
+            return fail(id, "This upload is no longer being tracked.");
+          }
+          if (!isTransient(error)) return fail(id, uploadError(error));
+          if (++failures < MAX_POLL_FAILURES) continue;
+          return fail(id, "Could not check progress. Refresh to see if the document is ready.");
+        }
+        if (!isWanted(id)) return;
+        failures = 0;
+
+        if (job.status === "completed") return finish(id, documentId);
+        if (job.status === "failed") {
+          return fail(id, job.message || "Processing failed. Please try uploading the document again.");
+        }
+        update(id, { status: job.status, message: job.message });
+      }
+    }
+
+    async function send(id: string, file: File) {
+      if (!isWanted(id)) return;
+      let response;
+      try {
+        response = await uploadDocument(file);
+      } catch (error) {
+        if (isWanted(id)) fail(id, uploadError(error));
+        return;
+      }
+      if (!isWanted(id)) return;
+      if (response.status === "completed") return finish(id, response.document_id);
+      update(id, { status: response.status, message: response.message });
+      void follow(id, response.job_id, response.document_id);
+    }
+
+    const added = files.map((file) => {
+      const problem = rejection(file);
+      const task: UploadTask = {
+        id: `upload-${++lastId}`,
+        fileName: file.name,
+        status: problem ? "failed" : "pending",
+        message: problem ?? "Uploading…",
+      };
+      return { file, task };
+    });
+    setUploads((prev) => [...added.map(({ task }) => task), ...prev]);
+
+    for (const { file, task } of added) {
+      if (task.status === "pending") queueRef.current = queueRef.current.then(() => send(task.id, file));
+    }
+    return queueRef.current;
+  }, []);
+
+  /** Remove a task from the page. Nothing is deleted on the server. */
+  const dismiss = useCallback((id: string) => {
+    dismissedRef.current.add(id);
+    setUploads((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  return { uploads, uploadFiles, dismiss };
+}
