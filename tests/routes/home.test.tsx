@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { createElement, StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -211,7 +211,40 @@ describe("Home", () => {
 
     expect(screen.getAllByText("Why?")).toHaveLength(1);
     expect(screen.queryByText("Stopped")).not.toBeInTheDocument();
-    expect(screen.getByText("Model is busy")).toBeInTheDocument();
+    // It is announced outside the conversation too.
+    const conversation = screen.getByRole("region", { name: "Conversation" });
+    expect(within(conversation).getByText("Model is busy")).toBeInTheDocument();
+  });
+
+  it("keeps the draft until the user switches document", async () => {
+    localStorage.setItem("docuquery.documentId", "old");
+    vi.mocked(listDocuments).mockResolvedValue(library("other", "old"));
+    vi.mocked(streamAnswer).mockRejectedValue(new ApiError("Model is busy", 502));
+    await renderHome();
+    const box = () => screen.getByRole("textbox");
+    fireEvent.change(box(), { target: { value: "Why?" } });
+    fireEvent.keyDown(box(), { key: "Enter" });
+    fireEvent.change(box(), { target: { value: "Next" } });
+    await advance(0);
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(box()).toHaveValue("Next");
+
+    await act(async () => {
+      fireEvent.click(screen.getByText("other.pdf"));
+    });
+
+    expect(box()).toHaveValue("");
+  });
+
+  it("does not ask for an upload while the open document is not listed", async () => {
+    localStorage.setItem("docuquery.documentId", "ancient");
+    vi.mocked(listDocuments).mockResolvedValue({ ...library("old"), total: 2 });
+
+    await renderHome();
+
+    expect(screen.queryByText(/Upload a PDF/)).not.toBeInTheDocument();
+    expect(screen.getByText("Ask about this document")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Ask a question about this document" })).toBeEnabled();
   });
 
   it("says when the library could not be loaded", async () => {
@@ -219,7 +252,7 @@ describe("Home", () => {
 
     await renderHome();
 
-    expect(screen.getByText("Failed to load documents")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Failed to load documents");
     expect(screen.getByText("Offline")).toBeInTheDocument();
   });
 

@@ -2,9 +2,15 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
 
-// jsdom does not implement scrollIntoView. Server tests run in Node, without a DOM.
+// jsdom does not implement ResizeObserver. Server tests run in Node, without a DOM.
 const hasDom = typeof window !== "undefined";
-if (hasDom) Element.prototype.scrollIntoView = () => {};
+if (hasDom) {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
 
 afterEach(() => {
   cleanup();

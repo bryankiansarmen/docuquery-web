@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { Route } from "./+types/home";
 import type { UploadStatus } from "../lib/api";
+import { ChatThread } from "../components/ChatThread";
+import { Composer } from "../components/Composer";
+import { ChatIcon, DocIcon, PlusIcon } from "../components/icons";
+import { Toast, type ToastMessage } from "../components/Toast";
 import { useChat } from "../hooks/useChat";
 import { useDocuments } from "../hooks/useDocuments";
 import { useUploads } from "../hooks/useUploads";
@@ -17,34 +21,6 @@ function formatDate(value?: string | null): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
-function DocIcon({ className = "size-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden>
-      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6Z" />
-      <path d="M14 2v6h6M8 13h8M8 17h8" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function ChatIcon({ className = "size-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className={className} aria-hidden>
-      <path
-        d="M21 11.5a8.38 8.38 0 0 1-8.5 8.5 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 8.5-8.5 8.38 8.38 0 0 1 8.5 8.5Z"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function PlusIcon({ className = "size-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className} aria-hidden>
-      <path d="M12 5v14M5 12h14" strokeLinecap="round" />
-    </svg>
-  );
 }
 
 function StatusDot({ status }: { status: "ready" | UploadStatus }) {
@@ -68,12 +44,10 @@ export default function Home() {
   const { uploads, uploadFiles } = useUploads({ onReady: (id, name) => void handleReady(id, name) });
   const { documentId, sessionId, sessions, messages, status, selectDocument, openSession, newChat, send, stop, retry } =
     useChat({ onError: (message) => showToast(message) });
-  const [input, setInput] = useState("");
-  const [toast, setToast] = useState<{ type: "error" | "success"; text: string } | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [finishedUploads, setFinishedUploads] = useState<{ id: string; fileName: string }[]>([]);
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toastTimerRef = useRef<number | null>(null);
   const restoredRef = useRef(false);
@@ -82,6 +56,8 @@ export default function Home() {
   // With more pages to load, an unlisted document may be on one of them.
   const isGone = (id: string) => !findDocument(id) && total <= documents.length;
   const selectedDoc = findDocument(documentId);
+  // The row of a restored document may not be loaded.
+  const documentName = selectedDoc?.file_name ?? (documentId ? "this document" : undefined);
 
   // Once the library has first loaded, check the saved document against it.
   useEffect(() => {
@@ -113,16 +89,12 @@ export default function Home() {
   }, [finishedUploads]);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, status]);
-
-  useEffect(() => {
     return () => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
 
-  function showToast(text: string, type: "error" | "success" = "error") {
+  function showToast(text: string, type: ToastMessage["type"] = "error") {
     setToast({ type, text });
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     toastTimerRef.current = window.setTimeout(() => setToast(null), 4000);
@@ -134,13 +106,6 @@ export default function Home() {
     setFinishedUploads((prev) => [...prev, { id, fileName }]);
   }
 
-  function sendMessage() {
-    if (status !== "idle" || !documentId || !input.trim()) return;
-    send(input);
-    setInput("");
-  }
-
-  const lastMessage = messages.at(-1);
   const documentsLoading = libraryStatus === "loading";
   const connected = documentsLoading ? null : libraryStatus === "ready";
   const showUploadEmpty = !documentsLoading && documents.length === 0 && uploads.length === 0;
@@ -189,17 +154,7 @@ export default function Home() {
         </div>
       </header>
 
-      {toast && (
-        <div
-          className={`px-4 py-2 text-sm border-b ${
-            toast.type === "error"
-              ? "bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300 border-red-200 dark:border-red-800/50"
-              : "bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300 border-green-200 dark:border-green-800/50"
-          }`}
-        >
-          {toast.text}
-        </div>
-      )}
+      <Toast toast={toast} />
 
       <div className="flex flex-1 min-h-0">
         {drawerOpen && (
@@ -392,7 +347,7 @@ export default function Home() {
           </section>
         </aside>
 
-        <section className="flex-1 flex flex-col min-h-0">
+        <section className="flex-1 flex flex-col min-w-0 min-h-0">
           <div className="px-4 py-3 border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shrink-0 sm:px-6">
             <div className="flex items-center gap-3">
               <div className="min-w-0">
@@ -412,115 +367,18 @@ export default function Home() {
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-6">
-            <div className="max-w-3xl mx-auto flex flex-col gap-4">
-              {messages.length === 0 && status !== "loading" && (
-                <div className="text-center text-gray-400 dark:text-gray-600 mt-24">
-                  <div className="mx-auto w-14 h-14 rounded-2xl bg-blue-50 dark:bg-blue-950/50 flex items-center justify-center mb-4">
-                    <ChatIcon className="size-7 text-blue-500 dark:text-blue-400" />
-                  </div>
-                  <p className="text-lg font-medium text-gray-600 dark:text-gray-300">
-                    {selectedDoc ? `Ask about ${selectedDoc.file_name}` : "Ask a question about your documents"}
-                  </p>
-                  <p className="text-sm mt-1.5">
-                    {selectedDoc
-                      ? "Type a question below answers are grounded in the document's content."
-                      : "Upload a PDF and select it to begin a conversation."}
-                  </p>
-                </div>
-              )}
-
-              {messages.map((msg) => (
-                <div key={msg.id} className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
-                  <div
-                    className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap ${
-                      msg.role === "user"
-                        ? "bg-blue-600 text-white rounded-br-sm"
-                        : msg.state === "failed" && !msg.content
-                          ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 rounded-bl-sm"
-                          : "bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100 rounded-bl-sm shadow-sm"
-                    }`}
-                  >
-                    {msg.content && <div>{msg.content}</div>}
-                    {selectedDoc && msg.sources && msg.sources.length > 0 && (
-                      <div className="mt-2 text-[11px] opacity-70 flex items-center gap-1.5">
-                        <DocIcon className="size-3" />
-                        <span>Source: {selectedDoc.file_name}</span>
-                      </div>
-                    )}
-                    {msg.state && (
-                      <div className={`flex items-center gap-3 text-xs ${msg.content ? "mt-2" : ""}`}>
-                        <span className={msg.state === "failed" ? "text-red-700 dark:text-red-300" : "opacity-70"}>
-                          {msg.state === "failed" ? msg.error : "Stopped"}
-                        </span>
-                        {msg === lastMessage && (
-                          <button onClick={retry} className="font-medium underline">
-                            Retry
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
-
-              {(status === "loading" || status === "waiting") && (
-                <div className="flex justify-start">
-                  <div className="rounded-2xl rounded-bl-sm bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 px-4 py-3 shadow-sm">
-                    <div className="flex items-center gap-2">
-                      <div className="flex gap-1.5">
-                        {[0, 1, 2].map((i) => (
-                          <span
-                            key={i}
-                            className="size-2 rounded-full bg-blue-400 animate-bounce"
-                            style={{ animationDelay: `${i * 0.15}s` }}
-                          />
-                        ))}
-                      </div>
-                      <span className="text-xs text-gray-500 dark:text-gray-400">
-                        {status === "loading" ? "Loading conversation…" : "Thinking…"}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {(status === "waiting" || status === "streaming") && (
-                <button
-                  onClick={stop}
-                  className="self-start text-xs font-medium px-3 py-1.5 rounded-lg border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-                >
-                  Stop
-                </button>
-              )}
-              <div ref={messagesEndRef} />
-            </div>
-          </div>
+          <ChatThread messages={messages} status={status} documentName={documentName} onRetry={retry} />
 
           <footer className="px-4 py-3 border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900 shrink-0 sm:px-6 sm:py-4">
-            <form
-              className="max-w-3xl mx-auto flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                sendMessage();
-              }}
-            >
-              <input
-                type="text"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder={documentId ? "Type your question…" : "Select a document to start"}
-                className="flex-1 rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-4 py-2.5 text-sm text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
-                disabled={status !== "idle" || !documentId}
-              />
-              <button
-                type="submit"
-                disabled={status !== "idle" || !input.trim() || !documentId}
-                className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                Send
-              </button>
-            </form>
+            {/* A draft belongs to its document. */}
+            <Composer
+              key={documentId}
+              disabled={!documentId || status === "loading"}
+              busy={status === "waiting" || status === "streaming"}
+              documentName={documentName}
+              onSend={send}
+              onStop={stop}
+            />
           </footer>
         </section>
       </div>

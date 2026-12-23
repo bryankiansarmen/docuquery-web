@@ -1,0 +1,113 @@
+import { createEvent, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Composer } from "../../app/components/Composer";
+
+const onSend = vi.fn();
+const onStop = vi.fn();
+const composer = (props: Partial<Parameters<typeof Composer>[0]> = {}) => (
+  <Composer disabled={false} busy={false} documentName="a.pdf" onSend={onSend} onStop={onStop} {...props} />
+);
+const box = () => screen.getByRole("textbox", { name: "Ask a question about a.pdf" });
+
+describe("Composer", () => {
+  beforeEach(() => {
+    onSend.mockReset();
+    onStop.mockReset();
+  });
+
+  it("sends on Enter, not on Shift+Enter or during composition", async () => {
+    const user = userEvent.setup();
+    render(composer());
+
+    await user.type(box(), "One{Shift>}{Enter}{/Shift}two");
+    expect(box()).toHaveValue("One\ntwo");
+    fireEvent.keyDown(box(), { key: "Enter", isComposing: true });
+    // Safari ends the composition first, leaving only the key code.
+    fireEvent.keyDown(box(), { key: "Enter", keyCode: 229 });
+    expect(onSend).not.toHaveBeenCalled();
+
+    await user.keyboard("{Enter}");
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("One\ntwo");
+    expect(box()).toHaveValue("");
+    expect(box()).toHaveFocus();
+  });
+
+  it("does not send a blank question", async () => {
+    render(composer());
+
+    await userEvent.type(box(), "  {Enter}");
+
+    expect(onSend).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+
+  it("does not take focus when Send is tapped", async () => {
+    render(composer());
+    await userEvent.type(box(), "Why?");
+
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    expect(onSend).toHaveBeenCalledExactlyOnceWith("Why?");
+    expect(box()).not.toHaveFocus();
+  });
+
+  it("offers Stop while busy and keeps the draft", async () => {
+    const user = userEvent.setup();
+    render(composer({ busy: true }));
+
+    await user.type(box(), "Next{Enter}");
+    expect(box()).toHaveValue("Next");
+    expect(screen.queryByRole("button", { name: "Send" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+
+    expect(onStop).toHaveBeenCalledOnce();
+    expect(onSend).not.toHaveBeenCalled();
+    expect(box()).toHaveValue("Next");
+  });
+
+  it("does not send the draft with the click that stops an answer", async () => {
+    render(composer({ busy: true }));
+    const stop = screen.getByRole("button", { name: "Stop" });
+
+    // The button turns into Send before the browser acts on the click.
+    const click = createEvent.click(stop);
+    fireEvent(stop, click);
+
+    expect(click.defaultPrevented).toBe(true);
+  });
+
+  it("takes a double click as one", async () => {
+    const { rerender } = render(composer());
+    await userEvent.type(box(), "Why?");
+    onSend.mockImplementation(() => rerender(composer({ busy: true })));
+
+    await userEvent.dblClick(screen.getByRole("button", { name: "Send" }));
+
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(onStop).not.toHaveBeenCalled();
+  });
+
+  it("counts characters near the limit and says when it is reached", () => {
+    render(composer());
+    expect(box()).toHaveAttribute("maxlength", "4000");
+
+    fireEvent.change(box(), { target: { value: "x".repeat(3599) } });
+    expect(screen.queryByText(/4,000/)).not.toBeInTheDocument();
+    fireEvent.change(box(), { target: { value: "x".repeat(3600) } });
+    expect(screen.getByText("3,600 / 4,000")).toBeInTheDocument();
+    expect(box()).toHaveAccessibleDescription("3,600 / 4,000");
+    expect(screen.queryByText("Character limit reached")).not.toBeInTheDocument();
+
+    fireEvent.change(box(), { target: { value: "x".repeat(4000) } });
+    expect(screen.getByText("Character limit reached")).toHaveAttribute("aria-live", "polite");
+  });
+
+  it("cannot be used without a document", () => {
+    render(composer({ disabled: true, documentName: undefined }));
+
+    expect(screen.getByRole("textbox")).toBeDisabled();
+    expect(screen.getByRole("textbox")).toHaveAttribute("placeholder", "Select a document to start");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+  });
+});

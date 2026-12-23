@@ -22,3 +22,53 @@ body {
     transform: translateX(320%);
   }
 }
+
+/* Formatted answers. Their Markdown elements carry no classes of their own. */
+@layer components {
+  .answer {
+    @apply space-y-3 wrap-break-word;
+
+    :is(h2, h3, h4, h5, h6) {
+      @apply font-semibold;
+    }
+    h2 {
+      @apply text-base;
+    }
+    ul {
+      @apply list-disc pl-5 space-y-1;
+    }
+    ol {
+      @apply list-decimal pl-5 space-y-1;
+    }
+    li > :is(ul, ol) {
+      @apply mt-1;
+    }
+    .contains-task-list {
+      @apply list-none pl-0;
+    }
+    a {
+      @apply text-blue-600 dark:text-blue-400 underline;
+    }
+    blockquote {
+      @apply border-l-2 border-gray-300 dark:border-gray-600 pl-3 text-gray-600 dark:text-gray-300;
+    }
+    hr {
+      @apply border-gray-200 dark:border-gray-700;
+    }
+    code {
+      @apply rounded bg-gray-100 dark:bg-gray-900 px-1 py-0.5 text-[0.8125rem];
+    }
+    pre {
+      @apply rounded-lg bg-gray-100 dark:bg-gray-900 p-3;
+    }
+    pre code {
+      @apply p-0 bg-transparent;
+    }
+    :is(th, td) {
+      @apply border border-gray-200 dark:border-gray-700 px-3 py-1.5 text-left align-top;
+    }
+    th {
+      @apply bg-gray-50 dark:bg-gray-900 font-semibold;
+    }
+  }
+}
