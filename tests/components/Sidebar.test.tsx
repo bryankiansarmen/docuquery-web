@@ -2,13 +2,14 @@ import { act, createEvent, fireEvent, render, screen, waitFor, within } from "@t
 import userEvent from "@testing-library/user-event";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DocumentList } from "../../app/components/DocumentList";
 import { SessionList } from "../../app/components/SessionList";
 import type { UploadTask } from "../../app/hooks/useUploads";
 import {
   ApiError,
   getSessionMessages,
+  getUploadStatus,
   listDocuments,
   listSessions,
   uploadDocument,
@@ -23,6 +24,7 @@ vi.mock("../../app/lib/api", async (importOriginal) => ({
   listSessions: vi.fn(),
   getSessionMessages: vi.fn(),
   uploadDocument: vi.fn(),
+  getUploadStatus: vi.fn(),
 }));
 
 const doc = (id: string): DocumentMeta => ({ document_id: id, file_name: `${id}.pdf`, uploaded_at: "" });
@@ -133,10 +135,22 @@ describe("drawer", () => {
     resize("desktop");
     expect(document.querySelector("[inert]")).toBeNull();
     expect(backdrop()).toBeNull();
+    // Close, which had the focus, and the toggle are hidden now.
+    expect(button("Upload")).toHaveFocus();
 
     resize("mobile");
     expect(sidebar()).toHaveAttribute("inert");
     expect(backdrop()).toBeNull();
+  });
+
+  it("leaves the focus where it is when the window grows, if that stays visible", async () => {
+    const { user, resize } = await renderHome();
+    await user.click(toggle());
+    button(/^b\.pdf/).focus();
+
+    resize("desktop");
+
+    expect(button(/^b\.pdf/)).toHaveFocus();
   });
 
   it("closes when a document or a session is selected, even the open one", async () => {
@@ -202,8 +216,8 @@ describe("dropping files", () => {
   it("uploads dropped files and ignores dropped text", async () => {
     await renderHome();
 
-    expect(fireEvent.dragOver(document.body, text)).toBe(true); // left to the browser
-    expect(fireEvent.drop(document.body, text)).toBe(true);
+    fireEvent.dragOver(document.body, text);
+    fireEvent.drop(document.body, text);
     expect(uploadDocument).not.toHaveBeenCalled();
 
     const file = pdf("dropped.pdf");
@@ -216,6 +230,23 @@ describe("dropping files", () => {
     expect(uploadDocument).toHaveBeenCalledExactlyOnceWith(file);
     expect(screen.getByText("dropped.pdf")).toBeInTheDocument();
     expect(button("Dismiss notes.txt")).toBeInTheDocument();
+  });
+
+  it.each(["text/plain", "text/uri-list"])("never lets a dropped %s navigate, but leaves the question box alone", async (type) => {
+    const dragged = { dataTransfer: { types: [type], files: [] } };
+    await renderHome();
+    const box = screen.getByRole("textbox");
+
+    // The box takes no text until a document is open.
+    for (const target of [document.body, screen.getByText("a.pdf"), box]) {
+      expect(fireEvent.dragOver(target, dragged)).toBe(false);
+      expect(fireEvent.drop(target, dragged)).toBe(false);
+    }
+
+    fireEvent.click(screen.getByText("a.pdf"));
+    await screen.findByText("Earlier chat");
+    expect(fireEvent.dragOver(screen.getByRole("textbox"), dragged)).toBe(true);
+    expect(fireEvent.drop(screen.getByRole("textbox"), dragged)).toBe(true);
   });
 
   it("takes files while the library could not be loaded", async () => {
@@ -473,28 +504,120 @@ describe("Home", () => {
     expect(button("Load more")).toBeInTheDocument();
   });
 
-  it("announces upload changes outside the drawer, which may be closed", async () => {
-    stubViewport("mobile");
-    vi.mocked(uploadDocument).mockRejectedValue(new ApiError("Storage is down", 503));
-    render(<Home />);
-    await screen.findByText("a.pdf");
+  describe("uploads", () => {
+    const drop = (...files: File[]) =>
+      act(async () => fireEvent.drop(document.body, { dataTransfer: { types: ["Files"], files } }));
+    const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const toggleName = () => document.querySelector("[aria-controls]")!.getAttribute("aria-label");
+    const log = () => screen.getByRole("log");
 
-    fireEvent.drop(document.body, { dataTransfer: { types: ["Files"], files: [pdf("new.pdf")] } });
+    beforeEach(async () => {
+      vi.useFakeTimers();
+      stubViewport("mobile");
+      vi.mocked(uploadDocument).mockImplementation(async (file) => ({
+        job_id: file.name,
+        status: "pending",
+        document_id: file.name.replace(".pdf", ""),
+      }));
+      vi.mocked(getUploadStatus)
+        .mockReset()
+        .mockImplementation(async (job_id) =>
+          job_id.startsWith("bad")
+            ? { job_id, status: "failed", message: "No text found" }
+            : { job_id, status: job_id.startsWith("slow") ? "processing" : "completed" },
+        );
+      render(<Home />);
+      await advance(0);
+    });
 
-    const announcement = await screen.findByText("new.pdf: Failed. Storage is down");
-    expect(announcement.closest("[role=status]")).not.toBeNull();
-    expect(announcement.closest("[inert]")).toBeNull();
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each([
+      ["a rejected file", "notes.txt", "notes.txt failed. Only PDF files are supported"],
+      ["failed processing", "bad.pdf", "bad.pdf failed. No text found"],
+    ])("shows %s while the drawer is closed, and marks the toggle until it is dismissed", async (_, name, text) => {
+      expect(toggleName()).toBe("Toggle documents and sessions");
+      await drop(pdf(name));
+      await advance(1500);
+
+      const error = screen.getByRole("alert");
+      expect(error).toHaveTextContent(text);
+      expect(error.closest("[inert], .sr-only")).toBeNull();
+      expect(toggleName()).toBe("Toggle documents and sessions, 1 failed upload");
+      expect(document.querySelector("[aria-controls]")).toHaveTextContent("1");
+
+      await advance(4000);
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(toggleName()).toBe("Toggle documents and sessions, 1 failed upload");
+
+      fireEvent.click(document.querySelector("[aria-controls]")!);
+      fireEvent.click(button(`Dismiss ${name}`));
+      expect(toggleName()).toBe("Toggle documents and sessions");
+      expect(document.querySelector("[aria-controls]")).toHaveTextContent("");
+    });
+
+    it("sums up uploads that fail together, or one soon after another", async () => {
+      await drop(new File([], "1.txt"), new File([], "2.txt"), pdf("bad.pdf"));
+      expect(screen.getByRole("alert")).toHaveTextContent("2 uploads failed: 1.txt, 2.txt");
+
+      await advance(1500);
+      expect(screen.getByRole("alert")).toHaveTextContent("3 uploads failed: bad.pdf, 1.txt, 2.txt");
+      await drop(new File([], "4.txt"));
+      expect(screen.getByRole("alert")).toHaveTextContent("4 uploads failed: 4.txt, bad.pdf, 1.txt and 1 more");
+      expect(toggleName()).toBe("Toggle documents and sessions, 4 failed uploads");
+    });
+
+    it("keeps a failure on screen when another upload goes on or finishes", async () => {
+      await drop(pdf("bad.pdf"), pdf("slow.pdf"), pdf("good.pdf"));
+      await advance(1500);
+
+      expect(screen.getByRole("alert")).toHaveTextContent("bad.pdf failed. No text found");
+      expect(log()).toHaveTextContent("slow.pdf: Processing");
+      expect(log()).toHaveTextContent("good.pdf is ready");
+    });
+
+    it("announces each change once, without replacing an earlier one", async () => {
+      await drop(pdf("slow.pdf"));
+      const queued = within(log()).getByText("slow.pdf: Queued. Uploading…");
+      await advance(1500);
+
+      expect(queued).toBeInTheDocument();
+      expect(within(log()).getByText("slow.pdf: Processing")).toBeInTheDocument();
+      expect(log().closest("[inert]")).toBeNull();
+
+      await drop(new File([], "notes.txt"));
+      expect(log()).not.toHaveTextContent("notes.txt"); // the alert says it
+    });
+
+    it("announces a finished upload once, whether or not it is opened", async () => {
+      await drop(pdf("a.pdf"), pdf("b.pdf"));
+      await advance(1500);
+
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("a.pdf");
+      for (const text of ["a.pdf is ready", "b.pdf is ready"]) {
+        const live = screen.getAllByText(text).filter((el) => el.closest("[role=log], [role=status], [role=alert]"));
+        expect(live).toHaveLength(1);
+      }
+    });
   });
 
-  it("announces the document that an upload opens", async () => {
-    vi.mocked(uploadDocument).mockResolvedValue({ job_id: "", status: "completed", document_id: "a" });
+  it("announces each failed load once, in the words of the notice", async () => {
+    stubViewport("mobile");
+    vi.mocked(listDocuments).mockRejectedValue(new Error("503"));
     render(<Home />);
-    await screen.findByText("a.pdf");
+    const text = "Couldn't load your documents";
+    const live = () => screen.getAllByText(text).filter((el) => el.closest("[role=status], [role=alert], [role=log]"));
 
-    fireEvent.drop(document.body, { dataTransfer: { types: ["Files"], files: [pdf("a.pdf")] } });
+    const first = await screen.findByRole("alert");
+    expect(first).toHaveTextContent(text);
+    expect(first.closest("[inert]")).toBeNull();
+    expect(live()).toHaveLength(1);
 
-    await waitFor(() => expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("a.pdf"));
-    expect(screen.getByText("a.pdf: Ready").closest("[role=status]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again", hidden: true }));
+    await waitFor(() => expect(screen.getByRole("alert")).not.toBe(first)); // so it is read again
+    expect(live()).toHaveLength(1);
   });
 });
 

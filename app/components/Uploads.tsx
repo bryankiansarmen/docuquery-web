@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { UploadTask } from "../hooks/useUploads";
+import { TOAST_MS } from "../hooks/useToast";
 import type { UploadStatus } from "../lib/api";
 import { CloseIcon, DocIcon } from "./icons";
 import { StatusDot } from "./StatusDot";
+import { Banner } from "./Toast";
 
 const STATUS_LABELS: Record<UploadStatus, string> = {
   pending: "Queued",
@@ -57,29 +59,73 @@ export function UploadRow({ task, onDismiss }: { task: UploadTask; onDismiss: ()
   );
 }
 
-/** Tells screen readers how uploads are doing. Belongs outside the drawer, which is silent while closed. */
-export function UploadAnnouncer({ uploads }: { uploads: UploadTask[] }) {
-  const [announcement, setAnnouncement] = useState({ id: 0, text: "" });
+const MAX_NAMES = 3;
+
+function describeFailures(failed: UploadTask[]): string {
+  if (failed.length === 1) return `${failed[0].fileName} failed. ${failed[0].message ?? ""}`;
+  const names = failed.slice(0, MAX_NAMES).map((task) => task.fileName);
+  const others = failed.length - names.length;
+  return `${failed.length} uploads failed: ${names.join(", ")}${others > 0 ? ` and ${others} more` : ""}`;
+}
+
+/** The uploads that failed lately, newest first. Each failure keeps the earlier ones on screen for longer. */
+function useRecentFailures(uploads: UploadTask[]): UploadTask[] {
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+  const seenRef = useRef(new Set<string>());
+  const timerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    const added = uploads.filter((t) => t.status === "failed" && !seenRef.current.has(t.id)).map((t) => t.id);
+    if (added.length === 0) return;
+    added.forEach((id) => seenRef.current.add(id));
+    setRecentIds((prev) => [...added, ...prev]);
+    window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setRecentIds([]), TOAST_MS);
+  }, [uploads]);
+
+  useEffect(() => () => window.clearTimeout(timerRef.current), []);
+
+  return recentIds.flatMap((id) => uploads.find((task) => task.id === id) ?? []);
+}
+
+const MAX_LOG_ENTRIES = 20;
+
+/** What to tell screen readers about uploads that go on or finish. Failures have their own alert. */
+function useProgressLog(uploads: UploadTask[]) {
+  const [entries, setEntries] = useState<{ id: number; text: string }[]>([]);
   const previousRef = useRef<UploadTask[]>([]);
+  const lastIdRef = useRef(0);
 
   useEffect(() => {
     const previous = previousRef.current;
     previousRef.current = uploads;
-    const changed = uploads
-      .filter((task) => previous.find((p) => p.id === task.id)?.status !== task.status)
-      .map((task) => `${task.fileName}: ${STATUS_LABELS[task.status]}${task.message ? `. ${task.message}` : ""}`);
     // A processed upload leaves the list, and so does a failed one that was dismissed.
     const finished = previous
       .filter((task) => task.status !== "failed" && !uploads.some((u) => u.id === task.id))
-      .map((task) => `${task.fileName}: ${STATUS_LABELS.completed}`);
-    const news = [...finished, ...changed];
-    if (news.length > 0) setAnnouncement(({ id }) => ({ id: id + 1, text: news.join("\n") }));
+      .map((task) => `${task.fileName} is ready`);
+    const changed = uploads
+      .filter((task) => task.status !== "failed" && previous.find((p) => p.id === task.id)?.status !== task.status)
+      .map((task) => `${task.fileName}: ${STATUS_LABELS[task.status]}${task.message ? `. ${task.message}` : ""}`);
+    const news = [...finished, ...changed].map((text) => ({ id: ++lastIdRef.current, text }));
+    if (news.length > 0) setEntries((prev) => [...prev, ...news].slice(-MAX_LOG_ENTRIES));
   }, [uploads]);
 
+  return entries;
+}
+
+/** News about uploads. Belongs outside the drawer, which is hidden and silent while closed. */
+export function UploadNews({ uploads }: { uploads: UploadTask[] }) {
+  const failures = useRecentFailures(uploads);
+  const entries = useProgressLog(uploads);
   return (
-    <div role="status" className="sr-only">
-      {/* A new element, so that the same words are read again. */}
-      <span key={announcement.id}>{announcement.text}</span>
-    </div>
+    <>
+      {failures.length > 0 && <Banner type="error">{describeFailures(failures)}</Banner>}
+      {/* Entries are added and not replaced, so that none is lost before it is read. */}
+      <div role="log" aria-label="Upload progress" className="sr-only">
+        {entries.map(({ id, text }) => (
+          <p key={id}>{text}</p>
+        ))}
+      </div>
+    </>
   );
 }

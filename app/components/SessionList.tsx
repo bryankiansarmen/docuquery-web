@@ -14,7 +14,7 @@ type SessionListProps = {
 export function SessionList({ sessions, activeId, hasDocument, onOpen, onNew }: SessionListProps) {
   if (!hasDocument) return null;
   return (
-    <section className="flex-1 flex flex-col min-h-0 border-t border-gray-200 dark:border-gray-800">
+    <section className="flex flex-col min-h-0 border-t border-gray-200 dark:border-gray-800">
       <div className="px-4 pt-4 pb-2 flex items-center justify-between shrink-0">
         <h2 className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">
           Sessions

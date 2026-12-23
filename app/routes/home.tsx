@@ -9,7 +9,7 @@ import { Header } from "../components/Header";
 import { SessionList } from "../components/SessionList";
 import { Sidebar } from "../components/Sidebar";
 import { Toast } from "../components/Toast";
-import { UploadAnnouncer } from "../components/Uploads";
+import { UploadNews } from "../components/Uploads";
 import { useChat } from "../hooks/useChat";
 import { useDocuments } from "../hooks/useDocuments";
 import { useIsDesktop } from "../hooks/useIsDesktop";
@@ -24,9 +24,9 @@ export function meta({}: Route.MetaArgs) {
 }
 
 export default function Home() {
-  const { documents, total, status: libraryStatus, refresh, loadMore } = useDocuments();
+  const { documents, total, status: libraryStatus, failures, refresh, loadMore } = useDocuments();
   const { uploads, uploadFiles, dismiss } = useUploads({ onReady: (id, name) => void handleReady(id, name) });
-  const { toast, showToast } = useToast();
+  const { toasts, showToast } = useToast();
   const { documentId, sessionId, sessions, messages, status, selectDocument, openSession, newChat, send, stop, retry } =
     useChat({ onError: showToast });
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -51,9 +51,8 @@ export default function Home() {
   }, [libraryStatus, documents]);
 
   useEffect(() => {
-    // Only before a first load: a later reload follows an upload, whose "ready" toast must stay.
-    if (libraryStatus === "error" && !restoredRef.current) showToast("Failed to load documents");
-  }, [libraryStatus]);
+    if (failures > 0) showToast("Couldn't load your documents");
+  }, [failures]);
 
   // Select a finished upload only if the user has nothing open to be taken from.
   useEffect(() => {
@@ -91,12 +90,13 @@ export default function Home() {
       <Header
         libraryStatus={libraryStatus}
         drawerOpen={drawerOpen}
+        failedUploads={uploads.filter((task) => task.status === "failed").length}
         inert={isDrawerModal}
         onOpenDrawer={() => setDrawerOpen(true)}
         onNewChat={newChat}
       />
-      <Toast toast={toast} />
-      <UploadAnnouncer uploads={uploads} />
+      <Toast toasts={toasts} />
+      <UploadNews uploads={uploads} />
 
       <div className="flex flex-1 min-h-0">
         <Sidebar open={drawerOpen} onClose={closeDrawer}>

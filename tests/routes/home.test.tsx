@@ -27,6 +27,8 @@ vi.mock("../../app/lib/api", async (importOriginal) => ({
 const doc = (id: string) => ({ document_id: id, file_name: `${id}.pdf`, uploaded_at: "" });
 const library = (...ids: string[]) => ({ documents: ids.map(doc), total: ids.length });
 const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+// Not the announcement for screen readers, which has the same words.
+const toast = (text: string) => screen.getByText(text, { ignore: "[role=log] *" });
 const heading = () => screen.getByRole("heading", { level: 1 }).textContent;
 
 async function renderHome() {
@@ -73,7 +75,7 @@ describe("Home", () => {
     await advance(1500);
 
     expect(heading()).toBe("a.pdf");
-    expect(screen.getByText("b.pdf is ready")).toBeInTheDocument();
+    expect(toast("b.pdf is ready")).toBeInTheDocument();
     expect(listSessions).toHaveBeenCalledWith("a");
   });
 
@@ -91,7 +93,7 @@ describe("Home", () => {
 
     expect(heading()).toBe("old.pdf");
     expect(screen.getByText("An earlier answer")).toBeInTheDocument();
-    expect(screen.getByText("a.pdf is ready")).toBeInTheDocument();
+    expect(toast("a.pdf is ready")).toBeInTheDocument();
   });
 
   it("names the uploaded file even when its document is not listed", async () => {
@@ -102,7 +104,7 @@ describe("Home", () => {
     await upload(container, "report.pdf");
     await advance(0);
 
-    expect(screen.getByText("report.pdf is ready")).toBeInTheDocument();
+    expect(toast("report.pdf is ready")).toBeInTheDocument();
     expect(heading()).toBe("old.pdf");
   });
 
@@ -113,7 +115,7 @@ describe("Home", () => {
     await upload(container, "a.pdf");
     await advance(1500);
 
-    expect(screen.getByText("a.pdf is ready")).toBeInTheDocument();
+    expect(toast("a.pdf is ready")).toBeInTheDocument();
     expect(heading()).toBe("No document selected");
     expect(localStorage.getItem("docuquery.documentId")).toBeNull();
   });
@@ -155,7 +157,7 @@ describe("Home", () => {
 
     expect(heading()).toBe("a.pdf");
     expect(localStorage.getItem("docuquery.documentId")).toBe("a");
-    expect(screen.getByText("b.pdf is ready")).toBeInTheDocument();
+    expect(toast("b.pdf is ready")).toBeInTheDocument();
   });
 
   it("keeps a saved document that may be on a page not loaded yet", async () => {
@@ -171,7 +173,7 @@ describe("Home", () => {
     await upload(container, "a.pdf");
     await advance(1500);
 
-    expect(screen.getByText("a.pdf is ready")).toBeInTheDocument();
+    expect(toast("a.pdf is ready")).toBeInTheDocument();
     expect(localStorage.getItem("docuquery.documentId")).toBe("ancient");
   });
 
@@ -286,7 +288,7 @@ describe("Home", () => {
 
     await renderHome();
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Failed to load documents");
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load your documents");
     expect(screen.getByText("Offline")).toBeInTheDocument();
   });
 

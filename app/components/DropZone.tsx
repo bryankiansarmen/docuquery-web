@@ -6,7 +6,10 @@ const DRAG_ENDED_MS = 1000;
 
 const holdsFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") ?? false;
 
-/** Takes files dropped anywhere on the page. Other drags are left to the browser. */
+const isEditable = (target: EventTarget | null) =>
+  target instanceof Element && target.closest("input:enabled, textarea:enabled, [contenteditable]") !== null;
+
+/** Takes files dropped anywhere on the page. Text and links can only be dropped where one can type. */
 export function DropZone({ onFiles }: { onFiles: (files: File[]) => void }) {
   const [isDragging, setIsDragging] = useState(false);
   const onFilesRef = useRef(onFiles);
@@ -24,8 +27,15 @@ export function DropZone({ onFiles }: { onFiles: (files: File[]) => void }) {
       setIsDragging(false);
     }
 
+    /** The browser may open a dropped link in place of the page. */
+    function refuse(event: DragEvent) {
+      if (isEditable(event.target)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+    }
+
     function handleDrag(event: DragEvent) {
-      if (!holdsFiles(event)) return;
+      if (!holdsFiles(event)) return refuse(event);
       event.preventDefault(); // or the browser would open the dropped file
       event.dataTransfer!.dropEffect = "copy";
       if (event.type === "dragenter") current = event.target;
@@ -41,7 +51,7 @@ export function DropZone({ onFiles }: { onFiles: (files: File[]) => void }) {
     }
 
     function handleDrop(event: DragEvent) {
-      if (!holdsFiles(event)) return;
+      if (!holdsFiles(event)) return refuse(event);
       event.preventDefault();
       end();
       onFilesRef.current(Array.from(event.dataTransfer!.files));

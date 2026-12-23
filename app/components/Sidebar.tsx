@@ -16,13 +16,24 @@ export function Sidebar({ open, onClose, children }: SidebarProps) {
   const isDesktop = useIsDesktop();
   const sidebarRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const wasOpenRef = useRef(false);
   const isOpenDrawer = open && !isDesktop;
 
   useEffect(() => {
-    if (!isOpenDrawer) return;
-    closeRef.current?.focus({ preventScroll: true });
-    return () => document.querySelector<HTMLElement>(`[aria-controls="${SIDEBAR_ID}"]`)?.focus();
-  }, [isOpenDrawer]);
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = isOpenDrawer;
+    if (isOpenDrawer) {
+      closeRef.current!.focus({ preventScroll: true });
+    } else if (wasOpen && !isDesktop) {
+      document.querySelector<HTMLElement>(`[aria-controls="${SIDEBAR_ID}"]`)?.focus();
+    } else if (wasOpen) {
+      // The window has grown, which hides Close and the toggle. The rest of the sidebar stays.
+      const sidebar = sidebarRef.current!;
+      const focused = document.activeElement;
+      if (focused !== closeRef.current && sidebar.contains(focused)) return;
+      sidebar.querySelectorAll("button")[1]?.focus(); // the one after Close
+    }
+  }, [isOpenDrawer, isDesktop]);
 
   useEffect(() => {
     if (!isOpenDrawer) return;
@@ -78,7 +89,8 @@ export function Sidebar({ open, onClose, children }: SidebarProps) {
             <CloseIcon className="size-5" />
           </button>
         </div>
-        {children}
+        {/* Each list may take what the other leaves, and they share the height when both are long. */}
+        <div className="flex-1 min-h-0 grid grid-cols-1 grid-rows-[repeat(2,minmax(0,max-content))]">{children}</div>
       </aside>
     </>
   );

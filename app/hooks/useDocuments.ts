@@ -14,6 +14,7 @@ export function useDocuments() {
   const [documents, setDocuments] = useState<DocumentMeta[]>([]);
   const [total, setTotal] = useState(0);
   const [status, setStatus] = useState<LibraryStatus>("loading");
+  const [failures, setFailures] = useState(0); // also counts one that follows another
 
   // Refs hold what async callbacks must read after other requests have finished.
   const documentsRef = useRef<DocumentMeta[]>([]);
@@ -41,7 +42,10 @@ export function useDocuments() {
       }
     } catch {
       // A failure changes no documents, so an older refresh may still apply.
-      if (request > appliedRef.current) setStatus("error");
+      if (request > appliedRef.current) {
+        setStatus("error");
+        setFailures((count) => count + 1);
+      }
     }
     return documentsRef.current;
   }, [show]);
@@ -69,5 +73,5 @@ export function useDocuments() {
     void refresh();
   }, [refresh]);
 
-  return { documents, total, status, refresh, loadMore };
+  return { documents, total, status, failures, refresh, loadMore };
 }

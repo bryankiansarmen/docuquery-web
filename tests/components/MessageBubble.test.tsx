@@ -154,7 +154,8 @@ describe("MessageBubble", () => {
     ["a shorter URL shared by many links", "[b][a]".repeat(200) + "\n\n[a]: https://e.com/" + "日".repeat(1900)],
     ["a title shared by many links", "[b][a]".repeat(200) + '\n\n[a]: https://e.com "' + "t".repeat(3000) + '"'],
     ["a long image address", "![a](https://e.com/" + "a".repeat(2000) + ")"],
-    ["thousands of elements", "- -\n".repeat(2490)],
+    // Eight nested items a line, for 15 elements. Fewer elements to a line would take much longer.
+    ["thousands of elements", "- + - + - + - +\n".repeat(340)],
   ])("shows the text of %s", (_, content) => {
     silenceNestingErrors();
     const { container } = render(<MessageBubble message={answer(content)} />);

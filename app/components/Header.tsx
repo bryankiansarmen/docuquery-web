@@ -6,14 +6,17 @@ import { StatusDot } from "./StatusDot";
 type HeaderProps = {
   libraryStatus: LibraryStatus;
   drawerOpen: boolean;
+  /** How many failed uploads wait in the drawer. */
+  failedUploads: number;
   /** The open drawer covers the page, so nothing here can be used. */
   inert: boolean;
   onOpenDrawer: () => void;
   onNewChat: () => void;
 };
 
-export function Header({ libraryStatus, drawerOpen, inert, onOpenDrawer, onNewChat }: HeaderProps) {
+export function Header({ libraryStatus, drawerOpen, failedUploads, inert, onOpenDrawer, onNewChat }: HeaderProps) {
   const connected = libraryStatus === "ready";
+  const mark = failedUploads > 0 ? `, ${failedUploads} failed upload${failedUploads === 1 ? "" : "s"}` : "";
   return (
     <header
       inert={inert}
@@ -22,12 +25,17 @@ export function Header({ libraryStatus, drawerOpen, inert, onOpenDrawer, onNewCh
       <button
         type="button"
         onClick={onOpenDrawer}
-        aria-label="Toggle documents and sessions"
+        aria-label={`Toggle documents and sessions${mark}`}
         aria-expanded={drawerOpen}
         aria-controls={SIDEBAR_ID}
-        className="md:hidden inline-flex size-9 -ml-1.5 items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
+        className="md:hidden relative inline-flex size-9 -ml-1.5 items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
       >
         <MenuIcon className="size-5" />
+        {failedUploads > 0 && (
+          <span className="absolute top-0 right-0 min-w-4 h-4 px-1 inline-flex items-center justify-center rounded-full bg-red-600 text-white text-[10px] font-semibold">
+            {failedUploads}
+          </span>
+        )}
       </button>
       <div className="flex items-center gap-2.5">
         <div className="size-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center text-white shadow-sm">

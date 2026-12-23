@@ -135,7 +135,7 @@ export function DocumentList({
   }
 
   return (
-    <section className="flex flex-col not-last:max-h-[45%] min-h-0">
+    <section className="flex flex-col min-h-0">
       <div className="px-4 pt-4 pb-2 flex items-center justify-between shrink-0">
         <h2 className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">
           Documents
@@ -171,7 +171,7 @@ export function DocumentList({
               : "mx-2 mb-1 flex items-center justify-between gap-2 rounded-lg bg-red-50 dark:bg-red-900/30 px-2.5 py-1.5"
         }
       >
-        <p role="status" className={`text-xs ${isEmpty ? "" : "text-red-700 dark:text-red-300"}`}>
+        <p className={`text-xs ${isEmpty ? "" : "text-red-700 dark:text-red-300"}`}>
           {failed && (retry.busy ? "Loading your documents…" : "Couldn't load your documents")}
         </p>
         {failed && (
