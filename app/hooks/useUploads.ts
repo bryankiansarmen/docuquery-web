@@ -17,6 +17,9 @@ const FAST_POLLS = 5;
 const FAST_DELAY_MS = 1500;
 const SLOW_DELAY_MS = 4000;
 const MAX_POLL_FAILURES = 10;
+// The API allows a number of uploads a minute, which all visitors share.
+const BUSY_DELAY_MS = 15_000;
+const MAX_BUSY_RETRIES = 8; // two minutes
 const UPLOAD_FAILED = "Upload failed. Please try again.";
 
 // crypto.randomUUID is unavailable over plain HTTP on a LAN address.
@@ -51,6 +54,7 @@ export function useUploads({ onReady }: { onReady: (documentId: string, fileName
   const unsentRef = useRef(0); // files being sent or waiting their turn
   const dismissedRef = useRef(new Set<string>());
   const mountedRef = useRef(true);
+  const endWaitRef = useRef(() => {}); // ends the wait before a file is sent again
 
   useEffect(() => {
     onReadyRef.current = onReady;
@@ -61,8 +65,18 @@ export function useUploads({ onReady }: { onReady: (documentId: string, fileName
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      endWaitRef.current();
     };
   }, []);
+
+  // Leaving the page would lose the files that the server does not have yet.
+  const hasUnsent = uploads.some((t) => t.status === "waiting" || t.status === "uploading");
+  useEffect(() => {
+    if (!hasUnsent) return;
+    const askFirst = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", askFirst);
+    return () => window.removeEventListener("beforeunload", askFirst);
+  }, [hasUnsent]);
 
   const uploadFiles = useCallback((files: File[]): Promise<void> => {
     const isWanted = (id: string) => mountedRef.current && !dismissedRef.current.has(id);
@@ -107,7 +121,17 @@ export function useUploads({ onReady }: { onReady: (documentId: string, fileName
       }
     }
 
-    async function send(id: string, file: File) {
+    /** Resolves early on unmount, so that the queue does not hang. */
+    const waitWhileBusy = () =>
+      new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, BUSY_DELAY_MS);
+        endWaitRef.current = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+
+    async function send(id: string, file: File, retries = 0): Promise<void> {
       if (!isWanted(id)) return;
       update(id, { status: "uploading" });
       let response;
@@ -116,8 +140,12 @@ export function useUploads({ onReady }: { onReady: (documentId: string, fileName
         // A 2xx reply that is not JSON arrives as null.
         if (!response?.status) throw new Error("Unreadable upload reply");
       } catch (error) {
-        if (isWanted(id)) fail(id, uploadError(error));
-        return;
+        if (!isWanted(id)) return;
+        const isBusy = error instanceof ApiError && error.status === 429;
+        if (!isBusy || retries === MAX_BUSY_RETRIES) return fail(id, uploadError(error));
+        update(id, { status: "waiting" });
+        await waitWhileBusy();
+        return send(id, file, retries + 1);
       }
       if (!isWanted(id)) return;
       if (response.status === "completed") return finish(id, response.document_id, file.name);

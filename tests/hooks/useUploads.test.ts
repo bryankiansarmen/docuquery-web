@@ -205,7 +205,7 @@ describe("useUploads", () => {
 
   it("uploads several files and reports each one", async () => {
     upload
-      .mockRejectedValueOnce(new ApiError("Rate limit exceeded", 429))
+      .mockRejectedValueOnce(new ApiError("Storage unavailable", 503))
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockResolvedValueOnce(accepted("d3"))
       .mockResolvedValueOnce(accepted("d4"));
@@ -214,7 +214,7 @@ describe("useUploads", () => {
 
     await start(pdf("1.pdf"), pdf("2.pdf"), pdf("3.pdf"), pdf("4.pdf"));
     expect(result.current.uploads).toMatchObject([
-      { fileName: "1.pdf", status: "failed", message: "Rate limit exceeded" },
+      { fileName: "1.pdf", status: "failed", message: "Storage unavailable" },
       { fileName: "2.pdf", status: "failed", message: "Could not reach the server. Please try again." },
       { fileName: "3.pdf", status: "pending" },
       { fileName: "4.pdf", status: "pending" },
@@ -285,6 +285,135 @@ describe("useUploads", () => {
       await all;
     });
     expect(upload.mock.calls.map(([file]) => file.name)).toEqual(["1.pdf", "2.pdf", "3.pdf"]);
+  });
+
+  describe("when the server is busy", () => {
+    const begin = (hook: ReturnType<typeof setup>, ...files: File[]) =>
+      act(async () => void hook.result.current.uploadFiles(files));
+    const shown = (hook: ReturnType<typeof setup>) =>
+      hook.result.current.uploads.map((t) => [t.fileName, t.status, t.message]);
+    const sent = () => upload.mock.calls.map(([file]) => file.name);
+
+    it("waits and sends the file again, before those behind it", async () => {
+      upload.mockRejectedValueOnce(busy).mockRejectedValueOnce(busy);
+      const hook = setup();
+
+      await begin(hook, pdf("1.pdf"), pdf("2.pdf"));
+      expect(shown(hook)).toEqual([
+        ["1.pdf", "waiting", undefined],
+        ["2.pdf", "waiting", undefined],
+      ]);
+
+      await advance(14_999);
+      expect(sent()).toEqual(["1.pdf"]);
+      await advance(1);
+      expect(sent()).toEqual(["1.pdf", "1.pdf"]);
+      expect(shown(hook)[0]).toEqual(["1.pdf", "waiting", undefined]);
+      await advance(15_000);
+      expect(sent()).toEqual(["1.pdf", "1.pdf", "1.pdf", "2.pdf"]);
+      expect(shown(hook)).toEqual([
+        ["1.pdf", "pending", undefined],
+        ["2.pdf", "pending", undefined],
+      ]);
+    });
+
+    it("gives up after 2 minutes with the server's message, and goes on to the next file", async () => {
+      upload.mockImplementation(async (file) => {
+        if (file.name === "1.pdf") throw busy;
+        return accepted("d2");
+      });
+      const hook = setup();
+      await begin(hook, pdf("1.pdf"), pdf("2.pdf"));
+
+      await advance(119_999);
+      expect(shown(hook)[0]).toEqual(["1.pdf", "waiting", undefined]);
+      await advance(1);
+
+      expect(sent()).toEqual([...Array(9).fill("1.pdf"), "2.pdf"]);
+      expect(shown(hook)).toEqual([
+        ["1.pdf", "failed", "Too many requests"],
+        ["2.pdf", "pending", undefined],
+      ]);
+    });
+
+    it("does not repeat an upload that fails in another way", async () => {
+      upload.mockRejectedValueOnce(busy).mockRejectedValue(new ApiError("Storage unavailable", 503));
+      const hook = setup();
+      await begin(hook, pdf("1.pdf"));
+
+      await advance(120_000);
+
+      expect(sent()).toEqual(["1.pdf", "1.pdf"]);
+      expect(shown(hook)).toEqual([["1.pdf", "failed", "Storage unavailable"]]);
+    });
+
+    it("stops waiting on unmount", async () => {
+      upload.mockRejectedValue(busy);
+      const hook = setup();
+      let all!: Promise<void>;
+      await act(async () => {
+        all = hook.result.current.uploadFiles([pdf("1.pdf"), pdf("2.pdf")]);
+      });
+      expect(vi.getTimerCount()).toBe(1);
+
+      hook.unmount();
+
+      expect(vi.getTimerCount()).toBe(0);
+      await all;
+      expect(sent()).toEqual(["1.pdf"]);
+    });
+
+    it("sends the file again under StrictMode", async () => {
+      upload.mockRejectedValueOnce(busy);
+      poll.mockResolvedValue(job("completed"));
+      const hook = setup({ wrapper: ({ children }) => createElement(StrictMode, null, children) });
+      await begin(hook, pdf("1.pdf"));
+      expect(shown(hook)).toEqual([["1.pdf", "waiting", undefined]]);
+
+      await advance(15_000);
+      expect(sent()).toEqual(["1.pdf", "1.pdf"]);
+      await advance(1500);
+      expect(hook.onReady).toHaveBeenCalledExactlyOnceWith("d1", "1.pdf");
+    });
+  });
+
+  describe("leaving the page", () => {
+    /** Whether the browser would ask first. */
+    const asks = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+
+    it("asks first only while files are being sent or waiting", async () => {
+      let accept!: () => void;
+      upload
+        .mockReturnValueOnce(new Promise((resolve) => (accept = () => resolve(accepted()))))
+        .mockRejectedValueOnce(busy)
+        .mockResolvedValue(accepted("d2"));
+      const { result, start } = setup();
+      expect(asks()).toBe(false);
+      await start(new File(["x"], "notes.txt")); // rejected
+      expect(asks()).toBe(false);
+
+      await act(async () => void result.current.uploadFiles([pdf("1.pdf"), pdf("2.pdf")]));
+      expect(asks()).toBe(true);
+      await act(async () => accept());
+      expect(result.current.uploads.map((t) => t.status)).toEqual(["pending", "waiting", "failed"]);
+      expect(asks()).toBe(true);
+      await advance(15_000);
+
+      // The server has both files now.
+      expect(result.current.uploads.map((t) => t.status)).toEqual(["processing", "pending", "failed"]);
+      expect(asks()).toBe(false);
+    });
+
+    it("does not ask once the page is gone", async () => {
+      upload.mockReturnValue(new Promise(() => {}));
+      const { result, unmount } = setup();
+      act(() => void result.current.uploadFiles([pdf()]));
+      expect(asks()).toBe(true);
+
+      unmount();
+
+      expect(asks()).toBe(false);
+    });
   });
 
   it("stops polling after unmount", async () => {

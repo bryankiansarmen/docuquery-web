@@ -128,11 +128,14 @@ export function UploadNews({ uploads }: { uploads: UploadTask[] }) {
   const [failures, addFailures] = useLog();
   const [progress, addProgress] = useLog();
   const previousRef = useRef<UploadTask[]>([]);
+  // A file that the server is too busy for goes back to waiting, again and again.
+  const announcedRef = useRef(new Set<string>());
 
   useEffect(() => {
     const previous = previousRef.current;
     previousRef.current = uploads;
-    const changed = uploads.filter((task) => previous.find((p) => p.id === task.id)?.status !== task.status);
+    const changed = uploads.filter((task) => !announcedRef.current.has(`${task.id} ${task.status}`));
+    changed.forEach((task) => announcedRef.current.add(`${task.id} ${task.status}`));
     // A processed upload leaves the list, and so does a failed one that was dismissed.
     const finished = previous.filter((task) => task.status !== "failed" && !uploads.some((u) => u.id === task.id));
     addFailures(changed.filter((task) => task.status === "failed").map(describeFailure));

@@ -637,6 +637,22 @@ describe("Home", () => {
       expect(log()).not.toHaveTextContent("notes.txt"); // failures have a region of their own
     });
 
+    it("announces once that an upload has to wait, however often it is sent again", async () => {
+      vi.mocked(uploadDocument)
+        .mockRejectedValueOnce(new ApiError("Too many requests", 429))
+        .mockRejectedValueOnce(new ApiError("Too many requests", 429))
+        .mockRejectedValueOnce(new ApiError("Too many requests", 429));
+      const announced = recordAnnouncements();
+
+      await drop(pdf("slow.pdf"));
+      expect(announced()).toEqual(["slow.pdf: Uploading", "slow.pdf: Waiting"]);
+      await advance(30_000);
+      expect(announced()).toEqual([]);
+      await advance(15_000);
+
+      expect(announced()).toEqual(["slow.pdf: Queued"]);
+    });
+
     it("announces nothing when one of two failures is dismissed", async () => {
       await drop(new File([], "one.txt"), new File([], "two.txt"));
       expect(banner("2 uploads failed: one.txt, two.txt")).toBeInTheDocument();
