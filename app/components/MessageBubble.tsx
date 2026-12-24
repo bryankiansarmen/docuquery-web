@@ -1,4 +1,4 @@
-import { Component, memo, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { Component, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Message } from "../hooks/useChat";
@@ -124,6 +124,16 @@ type FormattedAnswerProps = { content: string; record: ParsingRecord; isStreamin
 function FormattedAnswer({ content, record, isStreaming }: FormattedAnswerProps) {
   // An answer that is formatted stays so when a later one turns out to be too slow.
   const formatted = useMemo(() => format(content, record), [content, record]);
+  const answerRef = useRef<HTMLDivElement>(null);
+  const [redraws, setRedraws] = useState(0);
+
+  // Page translators put text in <font> elements. What React adds to the text that was there
+  // is not shown, and nothing reports it, so a finished answer is drawn afresh. Only then:
+  // it takes away the reader's focus, selection and place in a wide table.
+  useLayoutEffect(() => {
+    if (!isStreaming && answerRef.current?.querySelector("font")) setRedraws((count) => count + 1);
+  }, [isStreaming]);
+
   // The key makes it a new element, as the nodes in the formatted one may not be those that React knows.
   const plain = (
     <div key="plain" className="whitespace-pre-wrap wrap-anywhere">
@@ -131,11 +141,9 @@ function FormattedAnswer({ content, record, isStreaming }: FormattedAnswerProps)
     </div>
   );
   if (!formatted) return plain;
-  // Text that React adds to a node that a translator has replaced is not shown, and nothing
-  // reports it. The key draws a finished answer afresh, so that none of it is missing.
   return (
-    <AnswerBoundary key={isStreaming ? "growing" : "finished"} content={content} fallback={plain}>
-      <div className="answer">{formatted}</div>
+    <AnswerBoundary key={redraws} content={content} fallback={plain}>
+      <div ref={answerRef} className="answer">{formatted}</div>
     </AnswerBoundary>
   );
 }

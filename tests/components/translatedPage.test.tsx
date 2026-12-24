@@ -111,6 +111,17 @@ describe.each([
     expect(container).toHaveTextContent("Leave is 15 days a year.");
   });
 
+  it("keeps its elements when it finishes on a page that is not translated", () => {
+    const { rerender } = render(thread("See [the policy](https://e.com/) for", "streaming"), { wrapper });
+    const link = screen.getByRole("link");
+    link.focus();
+
+    rerender(thread("See [the policy](https://e.com/) for details.", "idle"));
+
+    expect(screen.getByRole("link")).toBe(link);
+    expect(link).toHaveFocus();
+  });
+
   it("can become plain text because of its length", () => {
     const { container, rerender } = render(thread(FIRST), { wrapper });
     translate(container);
