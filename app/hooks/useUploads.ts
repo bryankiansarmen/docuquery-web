@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, getUploadStatus, uploadDocument, type UploadJob, type UploadStatus } from "../lib/api";
+import { FILE_TOO_LARGE, MAX_FILE_BYTES } from "../lib/uploadLimit";
 
 /** Before the server has a file it is `waiting` its turn or `uploading`; after that the server says. */
 export type UploadState = "waiting" | "uploading" | UploadStatus;
@@ -12,7 +13,6 @@ export type UploadTask = {
   message?: string;
 };
 
-const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const FAST_POLLS = 5;
 const FAST_DELAY_MS = 1500;
 const SLOW_DELAY_MS = 4000;
@@ -27,7 +27,7 @@ let lastId = 0;
 
 function rejection(file: File): string | undefined {
   if (!file.name.toLowerCase().endsWith(".pdf")) return "Only PDF files are supported";
-  if (file.size > MAX_FILE_BYTES) return "File too large. Maximum size is 25 MB";
+  if (file.size > MAX_FILE_BYTES) return FILE_TOO_LARGE;
 }
 
 function uploadError(error: unknown): string {

@@ -360,8 +360,8 @@ describe("API proxy", () => {
 
   describe("body size", () => {
     const KB = 1024;
-    const UPLOAD_LIMIT = 25 * KB * KB + 64 * KB;
-    const TOO_LARGE_FILE = { detail: "File too large. Maximum size is 25 MB" };
+    const UPLOAD_LIMIT = 4 * KB * KB + 64 * KB;
+    const TOO_LARGE_FILE = { detail: "File too large. Maximum size is 4 MB" };
     const TOO_LARGE = { detail: "Request too large" };
 
     const post = (path: string, body: BodyInit, headers: HeadersInit = {}) =>

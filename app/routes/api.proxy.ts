@@ -1,4 +1,5 @@
 import { serverEnv } from "../lib/env.server";
+import { FILE_TOO_LARGE, MAX_FILE_BYTES } from "../lib/uploadLimit";
 
 const API_URL = (serverEnv("API_URL") ?? "http://localhost:8000").replace(/\/+$/, "");
 const API_KEY = serverEnv("API_KEY") ?? "";
@@ -25,7 +26,7 @@ const ROUTES = [
 
 const KB = 1024;
 const MAX_BODY_BYTES = 64 * KB;
-const MAX_UPLOAD_BYTES = 25 * KB * KB + 64 * KB; // the largest file, and the form around it
+const MAX_UPLOAD_BYTES = MAX_FILE_BYTES + 64 * KB; // the largest file, and the form around it
 
 const reply = (status: number, detail: string, headers?: HeadersInit) =>
   Response.json({ detail }, { status, headers });
@@ -128,7 +129,7 @@ async function forward(request: Request): Promise<Response> {
   } catch {
     return request.signal.aborted ? browserLeft() : reply(400, "The request could not be read", unread);
   }
-  if (!body) return reply(413, isUpload ? "File too large. Maximum size is 25 MB" : "Request too large", unread);
+  if (!body) return reply(413, isUpload ? FILE_TOO_LARGE : "Request too large", unread);
 
   try {
     const response = await fetch(target, {

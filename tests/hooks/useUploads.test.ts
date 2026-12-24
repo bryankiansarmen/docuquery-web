@@ -142,7 +142,7 @@ describe("useUploads", () => {
 
   it("rejects non-PDF and oversized files without uploading", async () => {
     const big = pdf("big.pdf");
-    Object.defineProperty(big, "size", { value: 25 * 1024 * 1024 + 1 });
+    Object.defineProperty(big, "size", { value: 4 * 1024 * 1024 + 1 });
     const { result, start } = setup();
 
     await start(new File(["x"], "notes.txt"), big);
@@ -150,13 +150,13 @@ describe("useUploads", () => {
     expect(upload).not.toHaveBeenCalled();
     expect(result.current.uploads).toMatchObject([
       { fileName: "notes.txt", status: "failed", message: "Only PDF files are supported" },
-      { fileName: "big.pdf", status: "failed", message: "File too large. Maximum size is 25 MB" },
+      { fileName: "big.pdf", status: "failed", message: "File too large. Maximum size is 4 MB" },
     ]);
   });
 
-  it("accepts a file of exactly 25 MB with an upper-case extension", async () => {
+  it("accepts a file of exactly 4 MB with an upper-case extension", async () => {
     const limit = pdf("LIMIT.PDF");
-    Object.defineProperty(limit, "size", { value: 25 * 1024 * 1024 });
+    Object.defineProperty(limit, "size", { value: 4 * 1024 * 1024 });
     const { start } = setup();
 
     await start(limit);
