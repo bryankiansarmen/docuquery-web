@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { Component, memo, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Message } from "../hooks/useChat";
@@ -96,11 +96,44 @@ function format(content: string, record: ParsingRecord): ReactElement | null {
   return null;
 }
 
+type AnswerBoundaryProps = { content: string; fallback: ReactNode; children: ReactNode };
+type AnswerBoundaryState = { content: string; hasFailed: boolean };
+
+/**
+ * Shows `fallback` when React cannot update the formatted elements, which page
+ * translators cause by replacing text nodes. Tries again when the text changes.
+ */
+class AnswerBoundary extends Component<AnswerBoundaryProps, AnswerBoundaryState> {
+  state: AnswerBoundaryState = { content: this.props.content, hasFailed: false };
+
+  static getDerivedStateFromError() {
+    return { hasFailed: true };
+  }
+
+  static getDerivedStateFromProps({ content }: AnswerBoundaryProps, state: AnswerBoundaryState) {
+    return content === state.content ? null : { content, hasFailed: false };
+  }
+
+  render() {
+    return this.state.hasFailed ? this.props.fallback : this.props.children;
+  }
+}
+
 function FormattedAnswer({ content, record }: { content: string; record: ParsingRecord }) {
   // An answer that is formatted stays so when a later one turns out to be too slow.
   const formatted = useMemo(() => format(content, record), [content, record]);
-  if (!formatted) return <div className="whitespace-pre-wrap wrap-anywhere">{content}</div>;
-  return <div className="answer">{formatted}</div>;
+  // The key makes it a new element, as the nodes in the formatted one may not be those that React knows.
+  const plain = (
+    <div key="plain" className="whitespace-pre-wrap wrap-anywhere">
+      {content}
+    </div>
+  );
+  if (!formatted) return plain;
+  return (
+    <AnswerBoundary content={content} fallback={plain}>
+      <div className="answer">{formatted}</div>
+    </AnswerBoundary>
+  );
 }
 
 function CopyButton({ text }: { text: string }) {

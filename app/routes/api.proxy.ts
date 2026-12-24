@@ -44,7 +44,8 @@ function isUnambiguous(path: string): boolean {
 /** The request's body, or undefined if it is larger than `limit`. Rejects if it cannot be read. */
 async function readBody(request: Request, limit: number): Promise<Uint8Array<ArrayBuffer> | undefined> {
   if (Number(request.headers.get("content-length")) > limit) return undefined;
-  const chunks: Uint8Array[] = [];
+  // Chunks are copied and not kept: each is an object, which takes far more memory than a single byte.
+  let buffer = new Uint8Array(Math.min(limit, 64 * KB));
   let size = 0;
   // A chunked request declares no length. Its stream is not cancelled when it is too
   // large, which would close the connection before the reply could be sent.
@@ -52,11 +53,17 @@ async function readBody(request: Request, limit: number): Promise<Uint8Array<Arr
   while (reader) {
     const { done, value } = await reader.read();
     if (done) break;
-    size += value.byteLength;
-    if (size > limit) return undefined;
-    chunks.push(value);
+    const end = size + value.byteLength;
+    if (end > limit) return undefined;
+    if (end > buffer.length) {
+      const larger = new Uint8Array(Math.min(limit, Math.max(end, 2 * buffer.length)));
+      larger.set(buffer.subarray(0, size));
+      buffer = larger;
+    }
+    buffer.set(value, size);
+    size = end;
   }
-  return Buffer.concat(chunks);
+  return buffer.subarray(0, size);
 }
 
 /** The reply for a browser that has left. Nobody reads it, and nothing failed upstream. */

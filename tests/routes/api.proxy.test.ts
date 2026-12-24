@@ -428,6 +428,29 @@ describe("API proxy", () => {
       expect((await post(path, chunked(limit + 1))).status).toBe(413);
     });
 
+    it("copies the bytes of tiny chunks and keeps none of the chunks", async () => {
+      const fetchMock = stubUpstream({});
+      const COUNT = 200_000;
+      const chunk = new Uint8Array(1);
+      let sent = 0;
+      const body = new ReadableStream(
+        {
+          pull(controller) {
+            if (sent === COUNT) return controller.close();
+            // The same object every time: a reader that kept the chunks would find them all alike.
+            chunk[0] = sent++ % 251;
+            controller.enqueue(chunk);
+          },
+        },
+        { highWaterMark: 0 },
+      );
+
+      expect((await post("/upload", body)).status).toBe(200);
+
+      const forwarded = Buffer.from(fetchMock.mock.calls[0][1].body);
+      expect(forwarded.equals(Buffer.from(Array.from({ length: COUNT }, (_, i) => i % 251)))).toBe(true);
+    });
+
     it("answers 400 when the body cannot be read although the browser is still there", async () => {
       const fetchMock = stubUpstream({});
       const body = new ReadableStream({ pull: (controller) => controller.error(new Error("malformed")) });
