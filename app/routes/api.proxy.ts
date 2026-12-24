@@ -16,6 +16,49 @@ const DROPPED_RESPONSE_HEADERS = [
   "transfer-encoding",
 ];
 
+// Everything the client in lib/api.ts calls. The API offers more, such as deleting.
+const ROUTES = [
+  { method: "GET", path: /^\/(documents|sessions)$/ },
+  { method: "GET", path: /^\/(sessions|upload\/status)\/[^/]+$/ },
+  { method: "POST", path: /^\/(upload|ask\/stream)$/ },
+];
+
+const KB = 1024;
+const MAX_BODY_BYTES = 64 * KB;
+const MAX_UPLOAD_BYTES = 25 * KB * KB + 64 * KB; // the largest file, and the form around it
+
+const reply = (status: number, detail: string, headers?: HeadersInit) =>
+  Response.json({ detail }, { status, headers });
+
+const unavailable = () => reply(502, "The document service is unavailable");
+
+/** Whether the API reads `path` as it is written: an encoded slash could make another path of it. */
+function isUnambiguous(path: string): boolean {
+  try {
+    return !/[/\\%\p{Cc}]/u.test(path.split("/").map(decodeURIComponent).join(""));
+  } catch {
+    return false;
+  }
+}
+
+/** The request's body, or undefined if it is larger than `limit`. Rejects if it cannot be read. */
+async function readBody(request: Request, limit: number): Promise<Uint8Array<ArrayBuffer> | undefined> {
+  if (Number(request.headers.get("content-length")) > limit) return undefined;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  // A chunked request declares no length. Its stream is not cancelled when it is too
+  // large, which would close the connection before the reply could be sent.
+  const reader = request.body?.getReader();
+  while (reader) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) return undefined;
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
 /** The reply for a browser that has left. Nobody reads it, and nothing failed upstream. */
 function browserLeft(): Response {
   return new Response(null, { status: 499 });
@@ -44,15 +87,24 @@ function endQuietlyOnAbort(body: ReadableStream<Uint8Array>, signal: AbortSignal
 }
 
 async function forward(request: Request): Promise<Response> {
+  // For replies sent before all of the body is read. What is left of it would block the connection.
+  const unread: Record<string, string> = request.body ? { Connection: "close" } : {};
+
   // This proxy attaches a server-side credential, so never act on a request a
   // third-party site initiated (CSRF) even when credentials are not cookies.
   if (request.headers.get("sec-fetch-site") === "cross-site") {
-    return new Response("Forbidden", { status: 403 });
+    return new Response("Forbidden", { status: 403, headers: unread });
   }
 
   const url = new URL(request.url);
   const path = url.pathname.replace(/^\/api/, "") || "/";
   const target = `${API_URL}${path}${url.search}`;
+
+  const routes = isUnambiguous(path) ? ROUTES.filter((route) => route.path.test(path)) : [];
+  if (routes.length === 0) return reply(404, "Not found", unread);
+  if (!routes.some((route) => route.method === request.method)) {
+    return reply(405, "Method not allowed", { ...unread, Allow: routes.map((route) => route.method).join(", ") });
+  }
 
   const headers = new Headers();
   for (const name of FORWARDED_HEADERS) {
@@ -62,24 +114,29 @@ async function forward(request: Request): Promise<Response> {
   if (API_KEY) headers.set("X-API-Key", API_KEY);
   if (TENANT_ID) headers.set("X-Tenant-Id", TENANT_ID);
 
-  let body: ArrayBuffer | undefined;
-  if (request.method !== "GET" && request.method !== "HEAD") {
-    try {
-      body = await request.arrayBuffer();
-    } catch {
-      return browserLeft();
-    }
+  const isUpload = path === "/upload";
+  let body: Uint8Array<ArrayBuffer> | undefined;
+  try {
+    body = await readBody(request, isUpload ? MAX_UPLOAD_BYTES : MAX_BODY_BYTES);
+  } catch {
+    return request.signal.aborted ? browserLeft() : reply(400, "The request could not be read", unread);
   }
+  if (!body) return reply(413, isUpload ? "File too large. Maximum size is 25 MB" : "Request too large", unread);
 
   try {
     const response = await fetch(target, {
       method: request.method,
       headers,
-      body,
+      body: request.method === "GET" ? undefined : body,
       redirect: "manual",
       // Stop the upstream work (an answer being generated) if the browser leaves.
       signal: request.signal,
     });
+    // Following it would send the credentials along, and passing it on would tell where the API is.
+    if (response.status >= 300 && response.status < 400) {
+      await response.body?.cancel();
+      return unavailable();
+    }
     const responseHeaders = new Headers(response.headers);
     for (const name of DROPPED_RESPONSE_HEADERS) responseHeaders.delete(name);
     // The server's compression middleware would hold back small event writes.
@@ -92,10 +149,7 @@ async function forward(request: Request): Promise<Response> {
     });
   } catch {
     if (request.signal.aborted) return browserLeft();
-    return Response.json(
-      { detail: "The document service is unavailable" },
-      { status: 502 },
-    );
+    return unavailable();
   }
 }
 
