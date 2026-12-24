@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -10,7 +11,7 @@ import {
 } from "react";
 import type { ChatStatus, Message } from "../hooks/useChat";
 import { ArrowDownIcon, ChatIcon } from "./icons";
-import { MessageBubble } from "./MessageBubble";
+import { MessageBubble, newParsingRecord } from "./MessageBubble";
 
 const FOLLOW_DISTANCE_PX = 80;
 // New text arrives more often than this, and would undo each small step of a scroll.
@@ -192,6 +193,8 @@ export function ChatThread({ messages, status, documentName, onRetry }: ChatThre
   const shown = usePacedMessages(messages, status);
   const { scrollerRef, contentRef, isFollowing, handlers, scrollToEnd } = useFollowEnd(shown, status);
   const lastMessage = shown.at(-1);
+  // Ids are never reused, so another conversation starts afresh.
+  const parsingRecord = useMemo(newParsingRecord, [shown[0]?.id]);
 
   // Retry and "Jump to latest" disappear when pressed, which would lose the keyboard's place.
   const takeFocus = useCallback(() => scrollerRef.current?.focus({ preventScroll: true }), []);
@@ -226,6 +229,7 @@ export function ChatThread({ messages, status, documentName, onRetry }: ChatThre
                 key={message.id}
                 message={message}
                 isStreaming={isLast && status === "streaming"}
+                parsingRecord={parsingRecord}
                 onRetry={isLast ? retry : undefined}
               />
             );

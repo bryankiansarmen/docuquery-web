@@ -11,7 +11,6 @@ import {
   uploadDocument,
 } from "../../app/lib/api";
 import Home from "../../app/routes/home";
-import { silenceNestingErrors } from "../silenceNestingErrors";
 import { stubViewport } from "../viewport";
 
 vi.mock("../../app/lib/api", async (importOriginal) => ({
@@ -180,7 +179,6 @@ describe("Home", () => {
   it.each(["- ".repeat(1000) + "a", ">".repeat(3000) + "a"])(
     "restores a conversation with an answer nested too deeply to format",
     async (content) => {
-      silenceNestingErrors();
       localStorage.setItem("docuquery.documentId", "old");
       localStorage.setItem("docuquery.sessionId", "s1");
       vi.mocked(getSessionMessages).mockResolvedValue([

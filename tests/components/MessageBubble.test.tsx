@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { MessageBubble } from "../../app/components/MessageBubble";
 import type { Message } from "../../app/hooks/useChat";
-import { silenceNestingErrors } from "../silenceNestingErrors";
 
 const answer = (content: string, rest: Partial<Message> = {}): Message => ({
   id: "a1",
@@ -103,7 +102,6 @@ describe("MessageBubble", () => {
     ["lists", "- ".repeat(1000) + "a"],
     ["quotes", ">".repeat(3000) + "a"],
   ])("shows the text of %s nested too deeply to format", (_, content) => {
-    silenceNestingErrors();
     render(<MessageBubble message={answer(content)} />);
 
     expect(screen.getByText(content)).toHaveClass("whitespace-pre-wrap");
@@ -157,7 +155,6 @@ describe("MessageBubble", () => {
     // Eight nested items a line, for 15 elements. Fewer elements to a line would take much longer.
     ["thousands of elements", "- + - + - + - +\n".repeat(340)],
   ])("shows the text of %s", (_, content) => {
-    silenceNestingErrors();
     const { container } = render(<MessageBubble message={answer(content)} />);
 
     expect(container.querySelector(".whitespace-pre-wrap")?.textContent).toBe(content);
@@ -176,7 +173,6 @@ describe("MessageBubble", () => {
   });
 
   it("formats a growing answer again once it can be parsed", () => {
-    silenceNestingErrors();
     const { rerender } = render(<MessageBubble message={answer("*a **a ".repeat(60) + "a** a*".repeat(60))} isStreaming />);
 
     rerender(<MessageBubble message={answer("**15 days**")} isStreaming />);

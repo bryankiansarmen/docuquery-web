@@ -1,4 +1,4 @@
-import { Component, memo, useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Message } from "../hooks/useChat";
@@ -9,6 +9,7 @@ import { CopyIcon } from "./icons";
 const COPY_FEEDBACK_MS = 2000;
 // Hostile Markdown of this length takes over a second to parse, growing with its square.
 const MAX_FORMATTED_LENGTH = 10_000;
+const MAX_PARSE_MS = 500;
 const MAX_LINK_NAME_LENGTH = 60;
 
 // Answers are written from untrusted documents. A URL that is not allowed
@@ -67,42 +68,39 @@ const components: Components = {
   h5: "h6",
 };
 
-type FormattedAnswerProps = { content: string };
-type FormattedAnswerState = { content: string; hasFailed: boolean };
+/** What parsing the answers of one conversation has shown. Changed while rendering, and shared by its bubbles. */
+export type ParsingRecord = {
+  /** Answers that cannot be formatted or would become too large. */
+  refused: Set<string>;
+  /** One took too long, so the next may as well. */
+  isTooSlow: boolean;
+};
 
-/**
- * An answer's Markdown, or its plain text if that cannot be formatted or would
- * become too large. Tries again when the text changes.
- */
-class FormattedAnswer extends Component<FormattedAnswerProps, FormattedAnswerState> {
-  state: FormattedAnswerState = { content: this.props.content, hasFailed: false };
+export const newParsingRecord = (): ParsingRecord => ({ refused: new Set(), isTooSlow: false });
 
-  static getDerivedStateFromError() {
-    return { hasFailed: true };
+/** An answer's Markdown as elements, or null if it should be shown as plain text. */
+function format(content: string, record: ParsingRecord): ReactElement | null {
+  if (record.isTooSlow || record.refused.has(content)) return null;
+  if (content.length > MAX_FORMATTED_LENGTH || isTooDeepToParse(content)) return null;
+
+  const start = performance.now();
+  let formatted: ReactElement | null = null;
+  try {
+    // Called and not rendered: when a component throws, React renders it again, which would parse again.
+    formatted = Markdown({ children: content, remarkPlugins, rehypePlugins, components, urlTransform: allowedUrl });
+  } catch {
+    record.refused.add(content);
   }
+  if (performance.now() - start <= MAX_PARSE_MS) return formatted;
+  record.isTooSlow = true;
+  return null;
+}
 
-  static getDerivedStateFromProps({ content }: FormattedAnswerProps, state: FormattedAnswerState) {
-    return content === state.content ? null : { content, hasFailed: false };
-  }
-
-  render(): ReactNode {
-    const { content } = this.props;
-    if (this.state.hasFailed || content.length > MAX_FORMATTED_LENGTH || isTooDeepToParse(content)) {
-      return <div className="whitespace-pre-wrap wrap-anywhere">{content}</div>;
-    }
-    return (
-      <div className="answer">
-        <Markdown
-          remarkPlugins={remarkPlugins}
-          rehypePlugins={rehypePlugins}
-          components={components}
-          urlTransform={allowedUrl}
-        >
-          {content}
-        </Markdown>
-      </div>
-    );
-  }
+function FormattedAnswer({ content, record }: { content: string; record: ParsingRecord }) {
+  // An answer that is formatted stays so when a later one turns out to be too slow.
+  const formatted = useMemo(() => format(content, record), [content, record]);
+  if (!formatted) return <div className="whitespace-pre-wrap wrap-anywhere">{content}</div>;
+  return <div className="answer">{formatted}</div>;
 }
 
 function CopyButton({ text }: { text: string }) {
@@ -161,11 +159,19 @@ type MessageBubbleProps = {
   message: Message;
   /** The answer is still being written. */
   isStreaming?: boolean;
+  /** Shared by the answers of a conversation, so that only one of them can block the page for long. */
+  parsingRecord?: ParsingRecord;
   onRetry?: () => void;
 };
 
 /** Memoised: every piece of a streamed answer renders the whole thread. */
-export const MessageBubble = memo(function MessageBubble({ message, isStreaming = false, onRetry }: MessageBubbleProps) {
+export const MessageBubble = memo(function MessageBubble({
+  message,
+  isStreaming = false,
+  parsingRecord,
+  onRetry,
+}: MessageBubbleProps) {
+  const [ownRecord] = useState(newParsingRecord);
   const { role, content, sources, state, error } = message;
 
   if (role === "user") {
@@ -187,7 +193,7 @@ export const MessageBubble = memo(function MessageBubble({ message, isStreaming 
           : "bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100 shadow-sm"
       }`}
     >
-      {content && <FormattedAnswer content={content} />}
+      {content && <FormattedAnswer content={content} record={parsingRecord ?? ownRecord} />}
       {sources && sources.length > 0 && <Passages sources={sources} />}
       {state && (
         <div className={`flex items-center gap-3 text-xs ${content ? "mt-2" : ""}`}>
