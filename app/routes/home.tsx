@@ -25,7 +25,7 @@ export function meta({}: Route.MetaArgs) {
 
 export default function Home() {
   const { toasts, showToast, showMinorError } = useToast();
-  const { documents, total, status: libraryStatus, refresh, loadMore } = useDocuments({
+  const { documents, total, status: libraryStatus, offline, refresh, loadMore } = useDocuments({
     onError: (background) => (background ? showMinorError : showToast)("Couldn't load your documents"),
   });
   const { uploads, uploadFiles, dismiss } = useUploads({ onReady: (id, name) => void handleReady(id, name) });
@@ -87,6 +87,7 @@ export default function Home() {
     <main className="h-dvh flex flex-col bg-gray-50 dark:bg-gray-950 text-gray-900 dark:text-gray-100">
       <Header
         libraryStatus={libraryStatus}
+        offline={offline}
         drawerOpen={drawerOpen}
         failedUploads={uploads.filter((task) => task.status === "failed").length}
         inert={isDrawerModal}

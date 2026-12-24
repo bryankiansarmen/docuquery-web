@@ -30,7 +30,7 @@ function useBusyButton(action: () => Promise<unknown>, onButtonGone: () => void)
     setBusy(false);
   }
 
-  // Not really disabled, which would lose the focus.
+  // Not really disabled, which would lose the focus. Fade its colours only: opacity would fade the focus ring.
   return { busy, buttonProps: { ref: buttonRef, type: "button" as const, "aria-disabled": busy, onClick: run } };
 }
 
@@ -172,7 +172,7 @@ export function DocumentList({
         {failed && (
           <button
             {...retry.buttonProps}
-            className="shrink-0 text-xs font-medium px-2.5 py-1 max-md:min-h-10 rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors aria-disabled:opacity-50 aria-disabled:cursor-default"
+            className="shrink-0 text-xs font-medium px-2.5 py-1 max-md:min-h-10 rounded-md border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors aria-disabled:text-gray-900/50 dark:aria-disabled:text-gray-100/50 aria-disabled:cursor-default"
           >
             {retry.busy ? "Loading…" : "Try again"}
           </button>
@@ -196,9 +196,10 @@ export function DocumentList({
         )}
 
         {status === "loading" && isEmpty && (
-          <div className="flex items-center justify-center py-8" role="status">
+          <div className="flex flex-col items-center justify-center gap-2 py-8" role="status">
             <SpinnerIcon className="size-8" />
-            <span className="sr-only">Loading…</span>
+            {/* Without its movement the spinner says nothing. */}
+            <span className="motion-safe:sr-only text-xs text-gray-500 dark:text-gray-400">Loading…</span>
           </div>
         )}
 
@@ -230,7 +231,7 @@ export function DocumentList({
         {hasMore && (
           <button
             {...more.buttonProps}
-            className="w-full px-2.5 py-2 max-md:min-h-10 rounded-lg text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors aria-disabled:opacity-50 aria-disabled:cursor-default"
+            className="w-full px-2.5 py-2 max-md:min-h-10 rounded-lg text-xs font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors aria-disabled:text-blue-600/50 dark:aria-disabled:text-blue-400/50 aria-disabled:cursor-default"
           >
             {more.busy ? "Loading…" : "Load more"}
           </button>

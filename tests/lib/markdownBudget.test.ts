@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { containerDepthBound } from "../../app/lib/markdownBudget";
+import { containerDepthBound, isTooDeepToParse } from "../../app/lib/markdownBudget";
 
 describe("containerDepthBound", () => {
   it.each([
@@ -31,6 +31,11 @@ describe("containerDepthBound", () => {
   it.each(["\n", "\r\n", "\r"])("finds the deepest line after %j", (lineEnd) => {
     expect(containerDepthBound(["a", ">>>> a", "> a"].join(lineEnd))).toBe(4);
     expect(containerDepthBound(["-", "-", "-"].join(lineEnd))).toBe(1);
+  });
+
+  it("allows 50 levels and no more", () => {
+    expect(isTooDeepToParse(">".repeat(50) + "a")).toBe(false);
+    expect(isTooDeepToParse(">".repeat(51) + "a")).toBe(true);
   });
 
   it("skips a leading byte order mark, and only that", () => {

@@ -6,6 +6,8 @@ import { StatusDot } from "./StatusDot";
 
 type HeaderProps = {
   libraryStatus: LibraryStatus;
+  /** The server cannot be reached or is failing. */
+  offline: boolean;
   drawerOpen: boolean;
   /** How many failed uploads wait in the drawer. */
   failedUploads: number;
@@ -15,8 +17,15 @@ type HeaderProps = {
   onNewChat: () => void;
 };
 
-export function Header({ libraryStatus, drawerOpen, failedUploads, inert, onOpenDrawer, onNewChat }: HeaderProps) {
-  const connected = libraryStatus === "ready";
+export function Header({
+  libraryStatus,
+  offline,
+  drawerOpen,
+  failedUploads,
+  inert,
+  onOpenDrawer,
+  onNewChat,
+}: HeaderProps) {
   const mark = failedUploads > 0 ? `, ${plural(failedUploads, "failed upload")}` : "";
   return (
     <header
@@ -51,13 +60,13 @@ export function Header({ libraryStatus, drawerOpen, failedUploads, inert, onOpen
         {libraryStatus !== "loading" && (
           <span
             className={`hidden sm:inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full ${
-              connected
-                ? "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-400"
-                : "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400"
+              offline
+                ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400"
+                : "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-400"
             }`}
           >
-            <StatusDot status={connected ? "completed" : "failed"} />
-            {connected ? "Connected" : "Offline"}
+            <StatusDot status={offline ? "failed" : "completed"} />
+            {offline ? "Offline" : "Connected"}
           </span>
         )}
         <button

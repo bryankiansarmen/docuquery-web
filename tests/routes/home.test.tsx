@@ -297,6 +297,17 @@ describe("Home", () => {
     expect(screen.getByText("Offline")).toBeInTheDocument();
   });
 
+  it("is not offline when the server is only too busy to list the documents", async () => {
+    vi.mocked(listDocuments).mockRejectedValue(new ApiError("Too many requests", 429));
+
+    await renderHome();
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load your documents");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByText("Offline")).not.toBeInTheDocument();
+    expect(screen.getByText("Connected")).toHaveClass("text-green-800");
+  });
+
   it("keeps another error on screen when the refresh after an upload fails", async () => {
     localStorage.setItem("docuquery.documentId", "old");
     vi.mocked(listSessions).mockResolvedValue([{ session_id: "s1", title: "Earlier chat", message_count: 1 }]);

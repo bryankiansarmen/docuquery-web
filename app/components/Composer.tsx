@@ -88,7 +88,8 @@ export function Composer({ disabled, busy, documentName, onSend, onStop }: Compo
             className="col-start-1 row-start-1 rounded-xl border px-4 py-2.5 text-sm resize-none border-gray-500 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 placeholder:text-gray-500 dark:placeholder:text-gray-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
           />
         </div>
-        {/* One button, never disabled, so that it keeps the focus when it changes. */}
+        {/* One button, never disabled, so that it keeps the focus when it changes.
+            Its colours fade and not the button, or the focus ring would fade too. */}
         <button
           type="submit"
           aria-disabled={!busy && !canSend}
@@ -97,7 +98,7 @@ export function Composer({ disabled, busy, documentName, onSend, onStop }: Compo
             cameFromBoxRef.current = event.pointerType === "mouse" && document.activeElement === boxRef.current;
           }}
           onClick={handleButtonClick}
-          className="px-4 py-2.5 rounded-xl border border-transparent bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors aria-disabled:opacity-50 aria-disabled:cursor-not-allowed"
+          className="px-4 py-2.5 rounded-xl border border-transparent bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition-colors aria-disabled:bg-blue-600/50 dark:aria-disabled:text-white/50 aria-disabled:cursor-not-allowed"
         >
           {busy ? "Stop" : "Send"}
         </button>

@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDocuments } from "../../app/hooks/useDocuments";
-import { listDocuments, type DocumentMeta } from "../../app/lib/api";
+import { ApiError, listDocuments, type DocumentMeta } from "../../app/lib/api";
 
 vi.mock("../../app/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../app/lib/api")>()),
@@ -52,6 +52,47 @@ describe("useDocuments", () => {
     const { result } = await renderLoaded();
 
     expect(result.current.status).toBe("error");
+  });
+
+  it.each([
+    ["a network failure", new TypeError("Failed to fetch"), true],
+    ["a 500", new ApiError("Broken", 500), true],
+    ["a 503", new ApiError("Down", 503), true],
+    ["a 429", new ApiError("Too many requests", 429), false],
+    ["a 401", new ApiError("Invalid API key", 401), false],
+  ])("is offline or not after %s", async (_, error, offline) => {
+    list.mockResolvedValueOnce(page(["a"])).mockRejectedValueOnce(error);
+    const { result } = await renderLoaded();
+    expect(result.current.offline).toBe(false);
+
+    await act(async () => void (await result.current.refresh()));
+
+    expect(result.current.status).toBe("error");
+    expect(result.current.offline).toBe(offline);
+  });
+
+  it("is no longer offline once the server answers, even with a 429", async () => {
+    list.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockRejectedValueOnce(new ApiError("Busy", 429));
+    const { result } = await renderLoaded();
+    expect(result.current.offline).toBe(true);
+
+    await act(async () => void (await result.current.refresh()));
+
+    expect(result.current.offline).toBe(false);
+  });
+
+  it.each(["refresh", "loadMore"] as const)("is no longer offline after a successful %s", async (request) => {
+    list
+      .mockResolvedValueOnce(page(["b"], 2))
+      .mockRejectedValueOnce(new ApiError("Down", 503))
+      .mockResolvedValueOnce(page(["a"], 2));
+    const { result } = await renderLoaded();
+    await act(async () => void (await result.current.refresh()));
+    expect(result.current.offline).toBe(true);
+
+    await act(async () => void (await result.current[request]()));
+
+    expect(result.current.offline).toBe(false);
   });
 
   it("keeps shown documents when a refresh fails", async () => {

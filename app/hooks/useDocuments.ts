@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listDocuments, type DocumentMeta } from "../lib/api";
+import { ApiError, listDocuments, type DocumentMeta } from "../lib/api";
 
 export type LibraryStatus = "loading" | "ready" | "error";
 
@@ -9,6 +9,9 @@ function merge(first: DocumentMeta[], rest: DocumentMeta[]): DocumentMeta[] {
   return [...first, ...rest.filter((d) => !seen.has(d.document_id))];
 }
 
+/** Whether the server could not be reached or is failing, and not just busy or refusing. */
+const isOutage = (error: unknown) => !(error instanceof ApiError) || error.status >= 500;
+
 /**
  * The document library: loaded on mount, newest first, one page at a time.
  * `onError` is called for each load that fails, except those of `loadMore`'s next page.
@@ -17,6 +20,7 @@ export function useDocuments({ onError }: { onError?: (background: boolean) => v
   const [documents, setDocuments] = useState<DocumentMeta[]>([]);
   const [total, setTotal] = useState(0);
   const [status, setStatus] = useState<LibraryStatus>("loading");
+  const [offline, setOffline] = useState(false);
 
   // Refs hold what async callbacks must read after other requests have finished.
   const onErrorRef = useRef(onError);
@@ -45,15 +49,17 @@ export function useDocuments({ onError }: { onError?: (background: boolean) => v
     const request = ++startedRef.current;
     try {
       const page = await listDocuments();
+      setOffline(false);
       if (request > appliedRef.current) {
         appliedRef.current = request;
         show(merge(page.documents, documentsRef.current), page.total);
         setStatus("ready");
       }
-    } catch {
+    } catch (error) {
       // A failure changes no documents, so an older refresh may still apply.
       if (request > appliedRef.current) {
         setStatus("error");
+        setOffline(isOutage(error));
         onErrorRef.current?.(background);
       }
     }
@@ -67,6 +73,7 @@ export function useDocuments({ onError }: { onError?: (background: boolean) => v
     try {
       const applied = appliedRef.current;
       const page = await listDocuments(documentsRef.current.length);
+      setOffline(false);
       const shown = documentsRef.current;
       const docs = merge(shown, page.documents);
       // A refresh applied meanwhile knows the total better than this page.
@@ -83,5 +90,5 @@ export function useDocuments({ onError }: { onError?: (background: boolean) => v
     void refresh();
   }, [refresh]);
 
-  return { documents, total, status, refresh, loadMore };
+  return { documents, total, status, offline, refresh, loadMore };
 }

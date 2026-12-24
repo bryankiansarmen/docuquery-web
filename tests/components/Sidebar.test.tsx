@@ -385,6 +385,28 @@ describe("DocumentList", () => {
     expect(button("Try again")).toHaveFocus();
   });
 
+  it("fades the colours of busy buttons, not their focus ring", async () => {
+    const never = () => new Promise(() => {});
+    const { user } = setup({ total: 4, status: "error", onRetry: never, onLoadMore: never });
+    await user.click(button("Try again"));
+    await user.click(button("Load more"));
+
+    const busy = screen.getAllByRole("button", { name: "Loading…" });
+    expect(busy).toHaveLength(2);
+    for (const { className } of busy) {
+      expect(className).toMatch(/aria-disabled:text-\S+\/50/);
+      expect(className).not.toContain("opacity");
+    }
+  });
+
+  it("shows the words for the spinner when it does not move", () => {
+    setup({ documents: [], total: 0, status: "loading" });
+
+    // Hidden from sight only for those who see it move.
+    expect(within(screen.getByRole("status")).getByText("Loading…")).toHaveClass("motion-safe:sr-only");
+    expect(screen.getByText("Loading…")).not.toHaveClass("sr-only");
+  });
+
   it("moves focus to the first document when trying again works", async () => {
     const reply = deferred();
     const { user, update } = setup({ documents: [], total: 0, status: "error", onRetry: () => reply.promise });
@@ -694,6 +716,28 @@ describe("Home", () => {
       expect(failures).toHaveTextContent(/25\.txt failed/);
     });
 
+    it("leaves the newer entries alone when it removes old ones", async () => {
+      for (let i = 1; i <= 20; i++) await drop(new File([], `${i}.txt`));
+      const { children } = screen.getByRole("log", { name: "Upload failures" });
+      const before = [...children];
+      const announced = recordAnnouncements();
+
+      await drop(new File([], "21.txt"), new File([], "22.txt"));
+
+      expect(announced()).toEqual([`21.txt failed. ${ONLY_PDF}`, `22.txt failed. ${ONLY_PDF}`]);
+      expect(children).toHaveLength(20);
+      before.slice(2).forEach((entry, i) => expect(children[i]).toBe(entry));
+    });
+
+    it("announces the same file again when it fails again", async () => {
+      const announced = recordAnnouncements();
+
+      await drop(new File([], "one.txt"));
+      expect(announced()).toEqual([`one.txt failed. ${ONLY_PDF}`]);
+      await drop(new File([], "one.txt"));
+      expect(announced()).toEqual([`one.txt failed. ${ONLY_PDF}`]);
+    });
+
     it("announces a finished upload once, whether or not it is opened", async () => {
       await drop(pdf("a.pdf"), pdf("b.pdf"));
       await advance(1500);
@@ -704,6 +748,26 @@ describe("Home", () => {
         expect(live).toHaveLength(1);
       }
     });
+  });
+
+  it("moves the banner out of the open drawer's way without announcing it again", async () => {
+    stubViewport("mobile");
+    vi.mocked(listDocuments).mockRejectedValue(new Error("503"));
+    render(<Home />);
+    const alert = await screen.findByRole("alert");
+    const place = () => alert.parentElement!;
+    expect(place()).not.toHaveClass("bottom-0");
+    const announced = recordAnnouncements();
+
+    fireEvent.click(document.querySelector("[aria-controls]")!);
+    expect(place()).toHaveClass("fixed", "bottom-0");
+    expect(screen.getByRole("alert")).toBe(alert);
+    expect(alert.closest("[inert]")).toBeNull();
+
+    fireEvent.click(button("Close"));
+    expect(place()).not.toHaveClass("bottom-0");
+    expect(screen.getByRole("alert")).toBe(alert);
+    expect(announced()).toEqual([]);
   });
 
   it("announces each failed load once, in the words of the notice", async () => {

@@ -11,6 +11,14 @@ const composer = (props: Partial<Parameters<typeof Composer>[0]> = {}) => (
 const box = () => screen.getByRole("textbox", { name: "Ask a question about a.pdf" });
 
 describe("Composer", () => {
+  it("fades the colours of a Send that does nothing, not its focus ring", () => {
+    render(<Composer disabled={false} busy={false} documentName="a.pdf" onSend={vi.fn()} onStop={vi.fn()} />);
+
+    const { className } = screen.getByRole("button", { name: "Send" });
+    expect(className).toContain("aria-disabled:bg-blue-600/50");
+    expect(className).not.toContain("opacity");
+  });
+
   beforeEach(() => {
     onSend.mockReset();
     onStop.mockReset();
