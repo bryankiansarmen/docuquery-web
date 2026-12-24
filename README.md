@@ -92,6 +92,10 @@ Deploy the API before this app, because this app relies on its newest endpoints.
 
 Vercel refuses requests over 4.5 MB, and uploads pass through this app's server. That is why files are limited to 4 MB in `app/lib/uploadLimit.ts`. On another host you can raise that limit, together with `MAX_UPLOAD_BYTES` in the API.
 
+### Limits per visitor
+
+The API limits how much each visitor can ask and upload. This app tells it who is asking by sending the last address in `X-Forwarded-For`, which Vercel sets itself. On another host, make sure that the proxy in front of the app adds the visitor's address there. Without the header, only the limits shared by all visitors apply.
+
 ### Docker Deployment
 
 To build and run using Docker:

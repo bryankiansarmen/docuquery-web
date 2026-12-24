@@ -17,9 +17,10 @@ const FAST_POLLS = 5;
 const FAST_DELAY_MS = 1500;
 const SLOW_DELAY_MS = 4000;
 const MAX_POLL_FAILURES = 10;
-// The API allows a number of uploads a minute, which all visitors share.
+// The API allows a number of uploads a minute, for each visitor and for all together.
 const BUSY_DELAY_MS = 15_000;
-const MAX_BUSY_RETRIES = 8; // two minutes
+const MAX_BUSY_RETRIES = 8;
+const MAX_BUSY_SECONDS = (MAX_BUSY_RETRIES * BUSY_DELAY_MS) / 1000; // two minutes
 const UPLOAD_FAILED = "Upload failed. Please try again.";
 
 // crypto.randomUUID is unavailable over plain HTTP on a LAN address.
@@ -141,7 +142,9 @@ export function useUploads({ onReady }: { onReady: (documentId: string, fileName
         if (!response?.status) throw new Error("Unreadable upload reply");
       } catch (error) {
         if (!isWanted(id)) return;
-        const isBusy = error instanceof ApiError && error.status === 429;
+        // A daily limit does not pass while the page waits.
+        const isBusy =
+          error instanceof ApiError && error.status === 429 && (error.retryAfter ?? 0) <= MAX_BUSY_SECONDS;
         if (!isBusy || retries === MAX_BUSY_RETRIES) return fail(id, uploadError(error));
         update(id, { status: "waiting" });
         await waitWhileBusy();

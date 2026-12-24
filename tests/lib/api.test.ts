@@ -22,6 +22,21 @@ describe("API client errors", () => {
   });
 });
 
+describe("ApiError.retryAfter", () => {
+  it.each([
+    [{ "Retry-After": "3600" }, 3600],
+    [{ "Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT" }, undefined],
+    [{}, undefined],
+  ])("reads the seconds to wait from %j", async (headers, expected) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("{}", { status: 429, headers })));
+
+    const error = await listDocuments().catch((e) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error.retryAfter).toBe(expected);
+  });
+});
+
 describe("listDocuments", () => {
   it.each([
     [0, "/api/documents"],

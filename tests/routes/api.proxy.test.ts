@@ -83,7 +83,7 @@ describe("API proxy", () => {
           "transfer-encoding": "chunked",
           "x-api-key": "client",
           "x-tenant-id": "client",
-          "x-forwarded-for": "1.2.3.4",
+          "x-visitor-ip": "9.9.9.9",
           "x-anything": "x",
         },
       }),
@@ -94,6 +94,20 @@ describe("API proxy", () => {
       "x-api-key": "test-key",
       "x-tenant-id": "test-tenant",
     });
+  });
+
+  it.each([
+    ["203.0.113.1", "203.0.113.1"],
+    ["9.9.9.9, 203.0.113.1", "203.0.113.1"], // a visitor can add addresses, but only in front
+    ["", null],
+  ])("tells the API which visitor is asking (%j)", async (forwarded, expected) => {
+    const fetchMock = stubUpstream({});
+
+    await action({ request: askRequest({ headers: { "x-forwarded-for": forwarded, "x-visitor-ip": "9.9.9.9" } }) });
+
+    const { headers } = fetchMock.mock.calls[0][1];
+    expect(headers.get("x-visitor-ip")).toBe(expected);
+    expect(headers.has("x-forwarded-for")).toBe(false);
   });
 
   it.each<Record<string, string>>([{ "transfer-encoding": "chunked" }, { expect: "100-continue" }])(

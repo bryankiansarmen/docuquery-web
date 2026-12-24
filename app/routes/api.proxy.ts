@@ -121,6 +121,10 @@ async function forward(request: Request): Promise<Response> {
   }
   if (API_KEY) headers.set("X-API-Key", API_KEY);
   if (TENANT_ID) headers.set("X-Tenant-Id", TENANT_ID);
+  // For the API's limits per visitor. The host adds the address it sees at the end;
+  // whatever comes before that can be made up by the visitor.
+  const visitor = request.headers.get("x-forwarded-for")?.split(",").at(-1)?.trim();
+  if (visitor) headers.set("X-Visitor-Ip", visitor);
 
   const isUpload = path === "/upload";
   let body: Uint8Array<ArrayBuffer> | undefined;
