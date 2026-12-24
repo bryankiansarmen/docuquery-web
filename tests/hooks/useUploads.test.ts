@@ -336,6 +336,19 @@ describe("useUploads", () => {
       ]);
     });
 
+    it.each([
+      [120, "waiting"],
+      [121, "failed"],
+    ])("when told to come back in %i s, the file is %s", async (seconds, status) => {
+      upload.mockRejectedValue(new ApiError("Daily limit", 429, seconds));
+      const hook = setup();
+
+      await begin(hook, pdf("1.pdf"));
+
+      expect(shown(hook)).toEqual([["1.pdf", status, status === "failed" ? "Daily limit" : undefined]]);
+      hook.unmount();
+    });
+
     it("does not repeat an upload that fails in another way", async () => {
       upload.mockRejectedValueOnce(busy).mockRejectedValue(new ApiError("Storage unavailable", 503));
       const hook = setup();

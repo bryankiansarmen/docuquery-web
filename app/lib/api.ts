@@ -45,10 +45,13 @@ export type AskResponse = {
 
 export class ApiError extends Error {
   status: number;
+  /** Seconds the server asked to wait before trying again. */
+  retryAfter?: number;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, retryAfter?: number) {
     super(message);
     this.status = status;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -69,7 +72,8 @@ async function apiRequest(path: string, options: RequestInit): Promise<Response>
     const detail =
       (body && typeof body === "object" && "detail" in body && (body as { detail?: unknown }).detail) ||
       res.statusText;
-    throw new ApiError(typeof detail === "string" ? detail : `Request failed (${res.status})`, res.status);
+    const retryAfter = Number(res.headers.get("Retry-After")) || undefined; // may be a date
+    throw new ApiError(typeof detail === "string" ? detail : `Request failed (${res.status})`, res.status, retryAfter);
   }
   return res;
 }
