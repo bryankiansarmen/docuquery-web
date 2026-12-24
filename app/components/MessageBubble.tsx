@@ -119,7 +119,9 @@ class AnswerBoundary extends Component<AnswerBoundaryProps, AnswerBoundaryState>
   }
 }
 
-function FormattedAnswer({ content, record }: { content: string; record: ParsingRecord }) {
+type FormattedAnswerProps = { content: string; record: ParsingRecord; isStreaming: boolean };
+
+function FormattedAnswer({ content, record, isStreaming }: FormattedAnswerProps) {
   // An answer that is formatted stays so when a later one turns out to be too slow.
   const formatted = useMemo(() => format(content, record), [content, record]);
   // The key makes it a new element, as the nodes in the formatted one may not be those that React knows.
@@ -129,8 +131,10 @@ function FormattedAnswer({ content, record }: { content: string; record: Parsing
     </div>
   );
   if (!formatted) return plain;
+  // Text that React adds to a node that a translator has replaced is not shown, and nothing
+  // reports it. The key draws a finished answer afresh, so that none of it is missing.
   return (
-    <AnswerBoundary content={content} fallback={plain}>
+    <AnswerBoundary key={isStreaming ? "growing" : "finished"} content={content} fallback={plain}>
       <div className="answer">{formatted}</div>
     </AnswerBoundary>
   );
@@ -226,7 +230,7 @@ export const MessageBubble = memo(function MessageBubble({
           : "bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-900 dark:text-gray-100 shadow-sm"
       }`}
     >
-      {content && <FormattedAnswer content={content} record={parsingRecord ?? ownRecord} />}
+      {content && <FormattedAnswer isStreaming={isStreaming} content={content} record={parsingRecord ?? ownRecord} />}
       {sources && sources.length > 0 && <Passages sources={sources} />}
       {state && (
         <div className={`flex items-center gap-3 text-xs ${content ? "mt-2" : ""}`}>

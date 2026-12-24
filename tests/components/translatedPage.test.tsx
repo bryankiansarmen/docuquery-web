@@ -3,6 +3,9 @@ import { StrictMode, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ChatThread } from "../../app/components/ChatThread";
+import { UploadRow } from "../../app/components/Uploads";
+import type { ChatStatus } from "../../app/hooks/useChat";
+import type { UploadTask } from "../../app/hooks/useUploads";
 
 vi.mock("react-markdown", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-markdown")>();
@@ -24,7 +27,7 @@ function translate(root: HTMLElement) {
 
 const strict = ({ children }: { children: ReactNode }) => <StrictMode>{children}</StrictMode>;
 
-const thread = (answer: string) => (
+const thread = (answer: string, status: ChatStatus = "idle") => (
   <ChatThread
     messages={[
       { id: "m1", role: "user", content: "Which leave is there?" },
@@ -32,7 +35,7 @@ const thread = (answer: string) => (
       { id: "m3", role: "user", content: "And how long?" },
       { id: "m4", role: "assistant", content: answer },
     ]}
-    status="idle"
+    status={status}
     onRetry={() => {}}
   />
 );
@@ -99,6 +102,15 @@ describe.each([
     expect(vi.mocked(Markdown).mock.calls.length - before).toBe(wrapper ? 2 : 1);
   });
 
+  it("shows all of its text once it is finished", () => {
+    const { container, rerender } = render(thread("**Leave** is 15", "streaming"), { wrapper });
+    translate(container);
+
+    rerender(thread("**Leave** is 15 days a year.", "idle"));
+
+    expect(container).toHaveTextContent("Leave is 15 days a year.");
+  });
+
   it("can become plain text because of its length", () => {
     const { container, rerender } = render(thread(FIRST), { wrapper });
     translate(container);
@@ -111,5 +123,28 @@ describe.each([
     rerender(thread(`${long} more`));
     expect(plain()?.textContent).toBe(`${long} more`);
     expect(container).toHaveTextContent("And how long?");
+  });
+});
+
+describe("an upload that a page translator changed", () => {
+  const row = (task: Partial<UploadTask>) => (
+    <UploadRow task={{ id: "u1", fileName: "a.pdf", status: "uploading", ...task }} onDismiss={() => {}} />
+  );
+
+  it("still shows each new status", () => {
+    const { container, rerender } = render(row({}));
+    const steps: [Partial<UploadTask>, string][] = [
+      [{ status: "waiting" }, "Waiting"],
+      [{ status: "uploading" }, "Uploading…"],
+      [{ status: "pending" }, "Queued"],
+      [{ status: "processing" }, "Processing…"],
+      [{ status: "failed", message: "It may be a scan." }, "Failed · It may be a scan."],
+    ];
+
+    for (const [task, text] of steps) {
+      translate(container);
+      rerender(row(task));
+      expect(container).toHaveTextContent(`a.pdf${text}`);
+    }
   });
 });

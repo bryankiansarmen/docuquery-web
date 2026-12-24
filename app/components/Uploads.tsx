@@ -28,7 +28,8 @@ export function UploadRow({ task, onDismiss }: { task: UploadTask; onDismiss: ()
           <span className="h-[1lh] flex items-center">
             <StatusDot status={task.status} />
           </span>
-          <p className="min-w-0 wrap-anywhere">
+          {/* The key makes it a new element: a page translator may have replaced the text in the old one. */}
+          <p key={`${task.status} ${task.message}`} className="min-w-0 wrap-anywhere">
             <span>
               {STATUS_LABELS[task.status]}
               {isWorking && "…"}
