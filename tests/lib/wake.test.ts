@@ -45,7 +45,7 @@ describe("a sleeping API", () => {
     const { wakes } = stubFetch([asleep, asleep, library]);
 
     const results = Promise.all([listDocuments(), listDocuments()]);
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(10_000);
 
     await results;
     expect(wakes()).toHaveLength(1);
@@ -55,18 +55,31 @@ describe("a sleeping API", () => {
     const { requests } = stubFetch([asleep, library], () => Promise.reject(new TypeError("Failed to fetch")));
 
     const result = listDocuments();
-    await vi.advanceTimersByTimeAsync(4_900);
+    await vi.advanceTimersByTimeAsync(9_900);
     expect(requests()).toHaveLength(1);
 
     await vi.advanceTimersByTimeAsync(100);
     await expect(result).resolves.toBeDefined();
   });
 
-  it("is given up on after two minutes", async () => {
+  it("is waited for while its host still refuses the web app's server", async () => {
+    // Seen on Render: refused for up to a minute after the API itself was up, which can take minutes too.
+    const started = Date.now();
+    const { requests } = stubFetch([() => (Date.now() - started < 200_000 ? asleep() : library())]);
+
+    const result = listDocuments();
+    result.catch(() => {}); // checked below
+    await vi.advanceTimersByTimeAsync(220_000);
+
+    await expect(result).resolves.toEqual({ documents: [], total: 0 });
+    expect(requests().length).toBeLessThan(25);
+  });
+
+  it("is given up on after five minutes", async () => {
     const { requests } = stubFetch([asleep]);
 
     const result = expect(listDocuments()).rejects.toMatchObject({ status: 503, message: "The server is waking up" });
-    await vi.advanceTimersByTimeAsync(130_000);
+    await vi.advanceTimersByTimeAsync(320_000);
     await result;
 
     const { length } = requests();
@@ -79,7 +92,7 @@ describe("a sleeping API", () => {
     const { requests } = stubFetch([asleep, () => Response.json({ job_id: "j", status: "pending" })]);
 
     const result = uploadDocument(new File(["x"], "a.pdf"));
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(10_000);
 
     await expect(result).resolves.toMatchObject({ job_id: "j" });
     expect((requests()[1][1]!.body as FormData).get("file")).toMatchObject({ name: "a.pdf" });
