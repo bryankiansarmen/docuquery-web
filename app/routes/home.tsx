@@ -8,7 +8,7 @@ import { DropZone } from "../components/DropZone";
 import { Header } from "../components/Header";
 import { SessionList } from "../components/SessionList";
 import { Sidebar } from "../components/Sidebar";
-import { Toast } from "../components/Toast";
+import { Banner, Toast } from "../components/Toast";
 import { UploadNews } from "../components/Uploads";
 import { useChat } from "../hooks/useChat";
 import { useDocuments } from "../hooks/useDocuments";
@@ -25,7 +25,7 @@ export function meta({}: Route.MetaArgs) {
 
 export default function Home() {
   const { toasts, showToast, showMinorError } = useToast();
-  const { documents, total, status: libraryStatus, offline, refresh, loadMore } = useDocuments({
+  const { documents, total, status: libraryStatus, offline, waking, refresh, loadMore } = useDocuments({
     onError: (background) => (background ? showMinorError : showToast)("Couldn't load your documents"),
   });
   const { uploads, uploadFiles, dismiss } = useUploads({ onReady: (id, name) => void handleReady(id, name) });
@@ -88,6 +88,7 @@ export default function Home() {
       <Header
         libraryStatus={libraryStatus}
         offline={offline}
+        waking={waking}
         drawerOpen={drawerOpen}
         failedUploads={uploads.filter((task) => task.status === "failed").length}
         inert={isDrawerModal}
@@ -96,6 +97,11 @@ export default function Home() {
       />
       {/* Below the header, where the open drawer's title and buttons are: then at the bottom instead. */}
       <div className={isDrawerModal ? "fixed inset-x-0 bottom-0 z-50 shadow-lg" : "relative z-50"}>
+        <div role="status">
+          {waking && (
+            <Banner type="info">Waking up the server… It sleeps when nobody uses it, and needs about a minute to start.</Banner>
+          )}
+        </div>
         <Toast toasts={toasts} />
         <UploadNews uploads={uploads} />
       </div>

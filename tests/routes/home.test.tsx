@@ -297,6 +297,35 @@ describe("Home", () => {
     expect(screen.getByText("Offline")).toBeInTheDocument();
   });
 
+  it("says that the server is waking up while the first load takes long", async () => {
+    let load!: (value: ReturnType<typeof library>) => void;
+    vi.mocked(listDocuments).mockReturnValue(new Promise((resolve) => (load = resolve)));
+    await renderHome();
+    await advance(2900);
+    expect(screen.queryByText(/Waking up the server/)).not.toBeInTheDocument();
+
+    await advance(100);
+    expect(screen.getByText(/Waking up the server/).closest("[role=status]")).toBeInTheDocument();
+    expect(screen.getByText("Waking up")).toBeInTheDocument();
+
+    await act(async () => load(library("old")));
+    expect(screen.queryByText(/Waking up/)).not.toBeInTheDocument();
+    expect(screen.getByText("Connected")).toBeInTheDocument();
+  });
+
+  it("no longer says that the server is waking up once loading has failed", async () => {
+    let fail!: (error: Error) => void;
+    vi.mocked(listDocuments).mockReturnValue(new Promise((_, reject) => (fail = reject)));
+    await renderHome();
+    await advance(3000);
+    expect(screen.getByText("Waking up")).toBeInTheDocument();
+
+    await act(async () => fail(new ApiError("The server is still waking up", 503)));
+
+    expect(screen.queryByText(/Waking up/)).not.toBeInTheDocument();
+    expect(screen.getByText("Offline")).toBeInTheDocument();
+  });
+
   it("is not offline when the server is only too busy to list the documents", async () => {
     vi.mocked(listDocuments).mockRejectedValue(new ApiError("Too many requests", 429));
 

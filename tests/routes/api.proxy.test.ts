@@ -110,6 +110,33 @@ describe("API proxy", () => {
     expect(headers.has("x-forwarded-for")).toBe(false);
   });
 
+  it.each<Record<string, string>>([
+    { "x-render-routing": "hibernate-rate-limited" },
+    { "cf-mitigated": "challenge" },
+  ])("tells the browser how to wake an API whose host refuses with %j", async (headers) => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("Too Many Requests", { status: 429, headers })));
+
+    const response = await loader({ request: new Request("http://web.test/api/documents") });
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({
+      detail: "The server is still waking up. Please try again in a minute.",
+      wake_url: "http://api.test/health",
+    });
+  });
+
+  it("passes on a 429 of the API itself", async () => {
+    const refusal = () => Response.json({ detail: "Slow down" }, { status: 429, headers: { "retry-after": "7" } });
+    vi.stubGlobal("fetch", vi.fn(async () => refusal()));
+
+    const response = await loader({ request: new Request("http://web.test/api/documents") });
+
+    expect(response.status).toBe(429);
+    expect(response.headers.get("retry-after")).toBe("7");
+    expect(await response.json()).toEqual({ detail: "Slow down" });
+  });
+
   it.each<Record<string, string>>([{ "transfer-encoding": "chunked" }, { expect: "100-continue" }])(
     "delivers an upload sent with %j intact",
     async (headers) => {
