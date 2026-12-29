@@ -1,8 +1,8 @@
 import { readSse } from "./sse";
 import { wakeApi } from "./wake";
 
-/** How long to keep trying to wake the API. */
-const WAKE_MS = 120_000;
+/** How long to keep trying. The host can refuse the proxy for a minute after the API itself is up. */
+const WAKE_MS = 300_000;
 
 export type DocumentMeta = {
   document_id: string;

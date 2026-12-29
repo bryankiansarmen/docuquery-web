@@ -1,4 +1,4 @@
-const MIN_WAIT_MS = 5_000;
+const MIN_WAIT_MS = 10_000;
 const MAX_WAIT_MS = 90_000;
 
 let waking: Promise<unknown> | undefined;

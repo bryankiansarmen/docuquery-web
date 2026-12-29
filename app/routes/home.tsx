@@ -99,7 +99,7 @@ export default function Home() {
       <div className={isDrawerModal ? "fixed inset-x-0 bottom-0 z-50 shadow-lg" : "relative z-50"}>
         <div role="status">
           {waking && (
-            <Banner type="info">Waking up the server… It sleeps when nobody uses it, and needs about a minute to start.</Banner>
+            <Banner type="info">Waking up the server… It sleeps when nobody uses it, and can take a few minutes to start.</Banner>
           )}
         </div>
         <Toast toasts={toasts} />

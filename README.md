@@ -94,7 +94,7 @@ Vercel refuses requests over 4.5 MB, and uploads pass through this app's server.
 
 ### An API that sleeps
 
-On Render's free plan the API sleeps when nobody uses it. Render then often refuses requests from Vercel with a 429 (`X-Render-Routing: hibernate-rate-limited`) instead of waking the API. The proxy recognises this and gives the browser the address of the API's `/health`. The browser calls it to wake the API, and repeats its request for up to two minutes while the page says that the server is waking up.
+On Render's free plan the API sleeps when nobody uses it. Render then often refuses requests from Vercel with a 429 (`X-Render-Routing: hibernate-rate-limited`) instead of waking the API. The proxy recognises this and gives the browser the address of the API's `/health`. The browser calls it to wake the API, and repeats its request every 10 seconds or so for up to five minutes, while the page says that the server is waking up. Render can go on refusing Vercel for a minute after the API is up.
 
 This makes `API_URL` public, but never the API key. Keep the API's rate limits on.
 
