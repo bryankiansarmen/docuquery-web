@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, listDocuments, type DocumentMeta } from "../lib/api";
 
+/** An API that is awake answers sooner than this. */
+const SLOW_MS = 3000;
+
 export type LibraryStatus = "loading" | "ready" | "error";
 
 /** `first` followed by the documents of `rest` that it does not already hold. */
@@ -21,6 +24,7 @@ export function useDocuments({ onError }: { onError?: (background: boolean) => v
   const [total, setTotal] = useState(0);
   const [status, setStatus] = useState<LibraryStatus>("loading");
   const [offline, setOffline] = useState(false);
+  const [waking, setWaking] = useState(false); // a load takes so long that the server must be starting
 
   // Refs hold what async callbacks must read after other requests have finished.
   const onErrorRef = useRef(onError);
@@ -47,6 +51,7 @@ export function useDocuments({ onError }: { onError?: (background: boolean) => v
    */
   const refresh = useCallback(async ({ background = false } = {}): Promise<DocumentMeta[]> => {
     const request = ++startedRef.current;
+    const slow = setTimeout(() => setWaking(true), SLOW_MS);
     try {
       const page = await listDocuments();
       setOffline(false);
@@ -62,6 +67,9 @@ export function useDocuments({ onError }: { onError?: (background: boolean) => v
         setOffline(isOutage(error));
         onErrorRef.current?.(background);
       }
+    } finally {
+      clearTimeout(slow);
+      setWaking(false);
     }
     return documentsRef.current;
   }, [show]);
@@ -90,5 +98,5 @@ export function useDocuments({ onError }: { onError?: (background: boolean) => v
     void refresh();
   }, [refresh]);
 
-  return { documents, total, status, offline, refresh, loadMore };
+  return { documents, total, status, offline, waking, refresh, loadMore };
 }

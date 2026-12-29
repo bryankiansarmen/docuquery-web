@@ -8,6 +8,8 @@ type HeaderProps = {
   libraryStatus: LibraryStatus;
   /** The server cannot be reached or is failing. */
   offline: boolean;
+  /** The server is starting, which takes a while. */
+  waking: boolean;
   drawerOpen: boolean;
   /** How many failed uploads wait in the drawer. */
   failedUploads: number;
@@ -20,6 +22,7 @@ type HeaderProps = {
 export function Header({
   libraryStatus,
   offline,
+  waking,
   drawerOpen,
   failedUploads,
   inert,
@@ -57,16 +60,18 @@ export function Header({
         </div>
       </div>
       <div className="ml-auto flex items-center gap-3">
-        {libraryStatus !== "loading" && (
+        {(waking || libraryStatus !== "loading") && (
           <span
             className={`hidden sm:inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full ${
-              offline
-                ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400"
-                : "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-400"
+              waking
+                ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300"
+                : offline
+                  ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400"
+                  : "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-400"
             }`}
           >
-            <StatusDot status={offline ? "failed" : "completed"} />
-            {offline ? "Offline" : "Connected"}
+            <StatusDot status={waking ? "pending" : offline ? "failed" : "completed"} />
+            {waking ? "Waking up" : offline ? "Offline" : "Connected"}
           </span>
         )}
         <button

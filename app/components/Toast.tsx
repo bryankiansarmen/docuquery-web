@@ -4,14 +4,15 @@ export type ToastType = "error" | "success";
 /** The latest message of each type, so that good news never hides an error. */
 export type Toasts = Partial<Record<ToastType, { id: number; text: string }>>;
 
-const COLORS: Record<ToastType, string> = {
+const COLORS: Record<ToastType | "info", string> = {
+  info: "bg-amber-50 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300 border-amber-200 dark:border-amber-800/50",
   error: "bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300 border-red-200 dark:border-red-800/50",
   success:
     "bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300 border-green-200 dark:border-green-800/50",
 };
 
 type BannerProps = {
-  type: ToastType;
+  type: ToastType | "info";
   /** Have screen readers read it at once, and again whenever its text changes. */
   announce?: boolean;
   children: ReactNode;

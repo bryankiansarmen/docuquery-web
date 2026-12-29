@@ -92,6 +92,12 @@ Deploy the API before this app, because this app relies on its newest endpoints.
 
 Vercel refuses requests over 4.5 MB, and uploads pass through this app's server. That is why files are limited to 4 MB in `app/lib/uploadLimit.ts`. On another host you can raise that limit, together with `MAX_UPLOAD_BYTES` in the API.
 
+### An API that sleeps
+
+On Render's free plan the API sleeps when nobody uses it. Render then often refuses requests from Vercel with a 429 (`X-Render-Routing: hibernate-rate-limited`) instead of waking the API. The proxy recognises this and gives the browser the address of the API's `/health`. The browser calls it to wake the API, and repeats its request for up to two minutes while the page says that the server is waking up.
+
+This makes `API_URL` public, but never the API key. Keep the API's rate limits on.
+
 ### Limits per visitor
 
 The API limits how much each visitor can ask and upload. This app tells it who is asking by sending the last address in `X-Forwarded-For`, which Vercel sets itself. On another host, make sure that the proxy in front of the app adds the visitor's address there. Without the header, only the limits shared by all visitors apply.

@@ -33,6 +33,20 @@ const reply = (status: number, detail: string, headers?: HeadersInit) =>
 
 const unavailable = () => reply(502, "The document service is unavailable");
 
+/**
+ * Whether the API's host (Render) replied in its place because the API sleeps. Such a
+ * request never reached the API. The header is undocumented; the challenge is Cloudflare's.
+ */
+const isAsleep = ({ headers }: Response) =>
+  headers.get("x-render-routing")?.startsWith("hibernate") || headers.has("cf-mitigated");
+
+/** Has the browser wake the API, which means telling it where the API is. */
+const asleep = () =>
+  Response.json(
+    { detail: "The server is still waking up. Please try again in a minute.", wake_url: `${API_URL}/health` },
+    { status: 503, headers: { "Cache-Control": "no-store" } },
+  );
+
 /** Whether the API reads `path` as it is written: an encoded slash could make another path of it. */
 function isUnambiguous(path: string): boolean {
   try {
@@ -144,6 +158,10 @@ async function forward(request: Request): Promise<Response> {
       // Stop the upstream work (an answer being generated) if the browser leaves.
       signal: request.signal,
     });
+    if (isAsleep(response)) {
+      await response.body?.cancel();
+      return asleep();
+    }
     // Following it would send the credentials along, and passing it on would tell where the API is.
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel();

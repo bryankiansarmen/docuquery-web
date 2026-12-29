@@ -1,4 +1,8 @@
 import { readSse } from "./sse";
+import { wakeApi } from "./wake";
+
+/** How long to keep trying to wake the API. */
+const WAKE_MS = 120_000;
 
 export type DocumentMeta = {
   document_id: string;
@@ -55,7 +59,25 @@ export class ApiError extends Error {
   }
 }
 
-/** Send a request through the proxy, throwing ApiError on a non-2xx reply. */
+/** Wait for `promise`, or reject as soon as `signal` is aborted. */
+async function unlessAborted(promise: Promise<unknown>, signal?: AbortSignal | null): Promise<void> {
+  signal?.throwIfAborted();
+  let onAbort!: () => void;
+  const aborted = new Promise<never>((_, reject) => {
+    onAbort = () => reject(signal?.reason);
+  });
+  signal?.addEventListener("abort", onAbort);
+  try {
+    await Promise.race([promise, aborted]);
+  } finally {
+    signal?.removeEventListener("abort", onAbort);
+  }
+}
+
+/**
+ * Send a request through the proxy, throwing ApiError on a non-2xx reply. If the
+ * API sleeps, wake it and send the request again: it never got there.
+ */
 async function apiRequest(path: string, options: RequestInit): Promise<Response> {
   const headers = new Headers(options.headers);
 
@@ -63,19 +85,26 @@ async function apiRequest(path: string, options: RequestInit): Promise<Response>
     headers.set("Content-Type", "application/json");
   }
 
+  const giveUpAt = Date.now() + WAKE_MS;
+
   // The server-side proxy adds X-API-Key/X-Tenant-Id, so the browser never
   // receives a credential it could leak in the bundle.
-  const res = await fetch(`/api${path}`, { ...options, headers });
+  for (;;) {
+    const res = await fetch(`/api${path}`, { ...options, headers });
+    if (res.ok) return res;
 
-  if (!res.ok) {
     const body: unknown = await res.json().catch(() => null); // may not be JSON
+    const wakeUrl = body && typeof body === "object" && "wake_url" in body && body.wake_url;
+    if (typeof wakeUrl === "string" && Date.now() < giveUpAt) {
+      await unlessAborted(wakeApi(wakeUrl), options.signal);
+      continue;
+    }
     const detail =
       (body && typeof body === "object" && "detail" in body && (body as { detail?: unknown }).detail) ||
       res.statusText;
     const retryAfter = Number(res.headers.get("Retry-After")) || undefined; // may be a date
     throw new ApiError(typeof detail === "string" ? detail : `Request failed (${res.status})`, res.status, retryAfter);
   }
-  return res;
 }
 
 async function apiFetch(path: string, options: RequestInit = {}): Promise<unknown> {
