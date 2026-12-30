@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listDocuments, streamAnswer, uploadDocument } from "../../app/lib/api";
 
-const WAKE_URL = "https://api.test/health";
+const WAKE_URL = "https://api.test/";
 const asleep = () => Response.json({ detail: "The server is waking up", wake_url: WAKE_URL }, { status: 503 });
 const library = () => Response.json({ documents: [], total: 0 });
 

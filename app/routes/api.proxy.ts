@@ -40,10 +40,13 @@ const unavailable = () => reply(502, "The document service is unavailable");
 const isAsleep = ({ headers }: Response) =>
   headers.get("x-render-routing")?.startsWith("hibernate") || headers.has("cf-mitigated");
 
-/** Has the browser wake the API, which means telling it where the API is. */
+/**
+ * Has the browser wake the API, which means telling it where the API is. Any path wakes it, but
+ * EasyPrivacy blocks onrender.com/health, and with it Brave and many ad blockers do.
+ */
 const asleep = () =>
   Response.json(
-    { detail: "The server is still waking up. Please try again in a minute.", wake_url: `${API_URL}/health` },
+    { detail: "The server is still waking up. Please try again in a minute.", wake_url: `${API_URL}/` },
     { status: 503, headers: { "Cache-Control": "no-store" } },
   );
 
