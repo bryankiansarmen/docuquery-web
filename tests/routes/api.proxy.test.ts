@@ -122,7 +122,7 @@ describe("API proxy", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toEqual({
       detail: "The server is still waking up. Please try again in a minute.",
-      wake_url: "http://api.test/health",
+      wake_url: "http://api.test/",
     });
   });
 
